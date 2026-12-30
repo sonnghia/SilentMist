@@ -1,0 +1,46 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Silent Mist</title>
+  <link rel="stylesheet" href="/style.css" />
+  <script type="importmap">
+    {
+      "imports": {
+        "three": "/vendor/three/three.module.js"
+      }
+    }
+  </script>
+</head>
+<body>
+  <!-- 3D WebGL Viewport -->
+  <div id="game-canvas-container" class="hidden"></div>
+
+  <!-- 0. Title Screen -->
+  <div id="title-screen" class="screen-overlay"></div>
+
+  <!-- 1. Lobby Screen -->
+  <div id="lobby-screen" class="screen-overlay hidden"></div>
+
+  <!-- 2. In-Game HUD -->
+  <div id="hud-root" class="hidden"></div>
+
+  <!-- 3. Chat & 3D Ping Screen Markers -->
+  <div id="chat-root" class="hidden"></div>
+
+  <!-- 4. Modals (Keypad, Note, Journal, Pause, Game Over) -->
+  <div id="modal-root"></div>
+
+  <!-- 5. Intermission Shop Overlay -->
+  <div id="shop-overlay" class="screen-overlay hidden"></div>
+
+  <!-- 6. Campaign Victory Ending Overlay (After Màn 50) -->
+  <div id="ending-overlay" class="screen-overlay hidden"></div>
+
+  <!-- Socket.io client library served by Express/Socket.io -->
+  <script src="/socket.io/socket.io.js"></script>
+  <!-- Main ES Module Entry Point -->
+  <script type="module" src="/engine/main.js"></script>
+</body>
+</html>

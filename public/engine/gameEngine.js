@@ -1,0 +1,1299 @@
+// Three.js 3D Game Engine for Silent Mist (Chapters 1-5, Multi-Monster, Doomsday & FX)
+import * as THREE from 'three';
+import {
+  PLAYER_EYE_HEIGHT,
+  PUZZLE_TYPES,
+  getFlashlightStats,
+} from './constants.js';
+import { buildMap3D } from '../generator/mapBuilder3D.js';
+import { createPlayerAvatar } from '../models/playerModel.js';
+import { createFirstPersonRig } from '../models/firstPersonRig.js';
+import { createMonsterModel } from '../models/monsterModel.js';
+import { PlayerController } from './playerController.js';
+
+function segmentIntersectsAABB(ax, az, bx, bz, box) {
+  const dx = bx - ax;
+  const dz = bz - az;
+  let tmin = 0;
+  let tmax = 1;
+
+  if (Math.abs(dx) < 1e-8) {
+    if (ax < box.minX || ax > box.maxX) return false;
+  } else {
+    const invD = 1 / dx;
+    let t1 = (box.minX - ax) * invD;
+    let t2 = (box.maxX - ax) * invD;
+    if (t1 > t2) [t1, t2] = [t2, t1];
+    tmin = Math.max(tmin, t1);
+    tmax = Math.min(tmax, t2);
+    if (tmin > tmax) return false;
+  }
+
+  if (Math.abs(dz) < 1e-8) {
+    if (az < box.minZ || az > box.maxZ) return false;
+  } else {
+    const invD = 1 / dz;
+    let t1 = (box.minZ - az) * invD;
+    let t2 = (box.maxZ - az) * invD;
+    if (t1 > t2) [t1, t2] = [t2, t1];
+    tmin = Math.max(tmin, t1);
+    tmax = Math.min(tmax, t2);
+    if (tmin > tmax) return false;
+  }
+
+  return tmax >= 0 && tmin <= 1;
+}
+
+function buildDoorCollider(door) {
+  const halfW = (door.width || 1.4) * 0.5;
+  const halfT = 0.16;
+  const cx = door.position.x;
+  const cz = door.position.z;
+  const alongX = door.axis ? door.axis === 'x' : Math.abs(Math.sin(door.yaw || 0)) < 0.707;
+  if (alongX) {
+    return { minX: cx - halfW, maxX: cx + halfW, minZ: cz - halfT, maxZ: cz + halfT };
+  }
+  return { minX: cx - halfT, maxX: cx + halfT, minZ: cz - halfW, maxZ: cz + halfW };
+}
+
+export class GameEngine {
+  constructor(container, { audio, hudUI, chatAndPing, callbacks = {} }) {
+    this.container = container;
+    this.audio = audio;
+    this.hudUI = hudUI;
+    this.chatAndPing = chatAndPing;
+    this.cb = callbacks;
+
+    this.running = false;
+    this.rafId = null;
+    this.lastTime = 0;
+
+    // Three.js core
+    this.renderer = new THREE.WebGLRenderer({
+      antialias: true,
+      powerPreference: 'high-performance',
+    });
+    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+    this.renderer.setSize(window.innerWidth, window.innerHeight);
+    this.renderer.shadowMap.enabled = true;
+    this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
+    this.renderer.toneMappingExposure = 1.08;
+    this.container.appendChild(this.renderer.domElement);
+
+    this.scene = new THREE.Scene();
+    this.camera = new THREE.PerspectiveCamera(72, window.innerWidth / Math.max(1, window.innerHeight), 0.08, 70);
+    this.scene.add(this.camera);
+
+    // Controller
+    this.controller = new PlayerController(this.camera, this.renderer.domElement, {
+      onInteract: (target) => this.cb.onInteract && this.cb.onInteract(target),
+      onInteractPrompt: (text) => this.hudUI.setInteractPrompt(text),
+      onReviveUI: (ratio, name) => this.hudUI.setReviveProgress(ratio, name),
+      onReviveProgress: (targetId, active) => {
+        if (active && this.audio) this.audio.playReviveTick();
+        if (this.cb.onReviveProgress) this.cb.onReviveProgress(targetId, active);
+      },
+      onFootstep: (pos, isRun) => {
+        if (this.audio) this.audio.playFootstep(pos, isRun, true);
+      },
+      onNoise: (kind, pos, radius) => {
+        if (this.cb.onNoise) this.cb.onNoise(kind, pos, radius);
+      },
+      onPing: () => this._handleLocalPing(),
+      onUseConsumable: (itemId) => this.cb.onUseConsumable && this.cb.onUseConsumable(itemId),
+      onOpenJournal: () => this.cb.onOpenJournal && this.cb.onOpenJournal(),
+      onOpenChat: () => this.cb.onOpenChat && this.cb.onOpenChat(),
+      onPointerLockChange: (locked) => this.cb.onPointerLockChange && this.cb.onPointerLockChange(locked),
+      onToast: (msg, variant) => this.hudUI.showToast(msg, variant),
+      onClueDiscovered: (clue) => this.cb.onClueDiscovered && this.cb.onClueDiscovered(clue),
+      onCycleSpectator: () => this._cycleSpectatorTarget(),
+    });
+
+    // Level state
+    this.myId = null;
+    this.mapData = null;
+    this.levelConfig = null;
+    this.worldState = null;
+    this.worldView = null;
+    this.ambientLight = null;
+    this.hemiLight = null;
+    this.fpRig = null;
+
+    // Multi-monster Map (supports 1 monster normally, Màn 40 dual-monster, Màn 50 Đêm Tận dual-monster)
+    this.monsterModels = new Map(); // id -> { id, monsterType, model, pos, targetPos, yaw, targetYaw, data, prevState, stepTimer, growlTimer }
+    this.jumpscareMonsterId = null;
+
+    // Màn 50 "Đêm Tận" blood-red fog transition & smoke burst FX
+    this.doomsdayActive = false;
+    this.doomsdayFactor = 0;
+    this.baseFogColor = new THREE.Color(0x05070a);
+    this.baseFogDensity = 0.085;
+    this.doomsdayFogColor = new THREE.Color(0x220406);
+    this._tempFogColor = new THREE.Color();
+    this.smokeBursts = [];
+
+    this.remoteAvatars = new Map(); // id -> { avatar, pos, targetPos, yaw, targetYaw, data, stepTimer }
+    this.latestPlayers = [];
+    this.spectatorTargetId = null;
+
+    // Timers
+    this.netSyncTimer = 0;
+    this.flashlightHitTimer = 0;
+    this.jumpscareTimer = 0;
+    this.jumpscareAfterState = 'downed';
+
+    // Reusable math helpers
+    this._camDir = new THREE.Vector3();
+    this._camUp = new THREE.Vector3(0, 1, 0);
+    this._monsterEyePos = new THREE.Vector3();
+    this._toMonster = new THREE.Vector3();
+    this._raycaster = new THREE.Raycaster();
+    this._centerNDC = new THREE.Vector2(0, 0);
+
+    this._onResize = () => this._handleResize();
+    window.addEventListener('resize', this._onResize);
+  }
+
+  _handleResize() {
+    const w = window.innerWidth;
+    const h = Math.max(1, window.innerHeight);
+    this.camera.aspect = w / h;
+    this.camera.updateProjectionMatrix();
+    this.renderer.setSize(w, h);
+  }
+
+  setInputBlocked(blocked) {
+    this.controller.inputBlocked = Boolean(blocked);
+    if (blocked) {
+      this.controller.keys.clear();
+    }
+  }
+
+  requestPointerLock() {
+    this.controller.requestPointerLock();
+  }
+
+  exitPointerLock() {
+    this.controller.exitPointerLock();
+  }
+
+  loadLevel({ myId, mapData, config, worldState, players, monster }) {
+    this.clearLevel();
+
+    this.myId = myId;
+    this.mapData = mapData;
+    this.levelConfig = config || mapData.config;
+    this.worldState = worldState;
+    this.latestPlayers = players || [];
+
+    const ch = this.levelConfig.chapterInfo;
+    const fogDensity = this.levelConfig.isBlackout
+      ? Math.min(0.145, (ch.fogDensity || 0.09) * 1.28)
+      : (ch.fogDensity || 0.085);
+
+    this.baseFogColor.setHex(ch.fogColor ?? 0x05070a);
+    this.baseFogDensity = fogDensity;
+    this.doomsdayActive = Boolean(worldState?.doomsdayActive);
+    this.doomsdayFactor = this.doomsdayActive ? 1 : 0;
+
+    this.scene.background = this.baseFogColor.clone();
+    this.scene.fog = new THREE.FogExp2(ch.fogColor ?? 0x05070a, fogDensity);
+
+    // Base horror lighting (near pitch black during blackout climax)
+    const ambInt = this.levelConfig.isBlackout ? 0.055 : (ch.ambientIntensity ?? 0.24);
+    this.ambientLight = new THREE.AmbientLight(ch.ambientColor ?? 0x101824, ambInt);
+    this.scene.add(this.ambientLight);
+
+    this.hemiLight = new THREE.HemisphereLight(
+      ch.ambientColor ?? 0x182436,
+      0x050608,
+      this.levelConfig.isBlackout ? 0.05 : 0.16
+    );
+    this.scene.add(this.hemiLight);
+
+    // Build procedural 3D map
+    this.worldView = buildMap3D(this.scene, mapData);
+
+    // Attach 3D ping system to scene
+    if (this.chatAndPing) {
+      this.chatAndPing.attachScene(this.scene);
+    }
+
+    // Spawn local player & first-person flashlight rig
+    const me = this.latestPlayers.find((p) => p.id === this.myId) || this.latestPlayers[0];
+    const spawnPt = me
+      ? { x: me.x, y: me.y || 0, z: me.z, yaw: me.yaw || 0 }
+      : (mapData.spawnPoints?.[0] || { x: 2, y: 0, z: 2, yaw: 0 });
+
+    const charId = me?.characterId || 'minh';
+    this.fpRig = createFirstPersonRig(this.camera, charId);
+
+    this.controller.resetForLevel({
+      spawnPoint: spawnPt,
+      flashlightLevel: me?.upgrades?.flashlightLevel || 1,
+      staminaLevel: me?.upgrades?.staminaLevel || 1,
+      battery: me?.battery ?? 100,
+    });
+    this.controller.enabled = true;
+    this.controller.inputBlocked = false;
+
+    // Initialize monster(s) via unified multi-monster snapshot handler
+    const initialMonster = monster || {
+      id: 'primary',
+      monsterType: this.levelConfig.monsterType || 'shadow',
+      ...(mapData.monsterSpawn || { x: 10, y: 0, z: 10 }),
+      yaw: 0,
+      state: 'patrol',
+      speed: 0,
+      stunProgress: 0,
+    };
+    this.applyMonsterSnapshot(initialMonster);
+
+    // Sync initial remote players & world state
+    this.applyPlayersSnapshot(this.latestPlayers);
+    this.applyWorldState(worldState);
+
+    this.jumpscareTimer = 0;
+    this.jumpscareMonsterId = null;
+    this.hudUI.setJumpscareActive(false);
+    this.hudUI.setLockerMode(false);
+    this.hudUI.setPlayerStateBanner('alive');
+    this.hudUI.setStunProgress(0);
+
+    this.startLoop();
+  }
+
+  clearLevel() {
+    this.stopLoop();
+    this.controller.enabled = false;
+    this.controller.exitPointerLock();
+
+    if (this.chatAndPing) {
+      this.chatAndPing.clearPings();
+    }
+
+    this._clearSmokeBursts();
+
+    if (this.worldView) {
+      try {
+        this.worldView.dispose();
+      } catch (err) {
+        console.warn('[Silent Mist] worldView.dispose warning:', err);
+      }
+      this.worldView = null;
+    }
+
+    if (this.fpRig) {
+      try {
+        this.fpRig.dispose();
+      } catch {
+        // ignore
+      }
+      this.fpRig = null;
+    }
+
+    for (const entry of this.monsterModels.values()) {
+      try {
+        entry.model.dispose();
+      } catch {
+        // ignore
+      }
+    }
+    this.monsterModels.clear();
+
+    for (const entry of this.remoteAvatars.values()) {
+      try {
+        entry.avatar.dispose();
+      } catch {
+        // ignore
+      }
+    }
+    this.remoteAvatars.clear();
+
+    if (this.ambientLight) {
+      this.scene.remove(this.ambientLight);
+      this.ambientLight = null;
+    }
+    if (this.hemiLight) {
+      this.scene.remove(this.hemiLight);
+      this.hemiLight = null;
+    }
+
+    this.mapData = null;
+    this.worldState = null;
+    this.latestPlayers = [];
+    this.jumpscareTimer = 0;
+    this.jumpscareMonsterId = null;
+    this.doomsdayActive = false;
+    this.doomsdayFactor = 0;
+
+    if (this.audio) {
+      this.audio.setAmbientState({
+        active: false,
+        isChase: false,
+        exhausted: false,
+        monsterDist: 999,
+        isBlackout: false,
+        hasHospitalAlarm: false,
+        hasTrailingBlackout: false,
+        isMine: false,
+        isDoomsday: false,
+      });
+    }
+  }
+
+  activateDoomsday() {
+    this.doomsdayActive = true;
+  }
+
+  spawnBlinkSmokeBurst(pos) {
+    if (!pos || !this.scene) return;
+    const group = new THREE.Group();
+    group.position.set(pos.x ?? 0, (pos.y ?? 0.3) + 0.85, pos.z ?? 0);
+
+    const puffs = [];
+    const geo = new THREE.SphereGeometry(0.24, 8, 8);
+    const mat = new THREE.MeshBasicMaterial({
+      color: 0x09060c,
+      transparent: true,
+      opacity: 0.78,
+      depthWrite: false,
+    });
+
+    for (let i = 0; i < 12; i++) {
+      const m = new THREE.Mesh(geo, mat);
+      const ang = (i / 12) * Math.PI * 2 + Math.random() * 0.4;
+      const spd = 0.8 + Math.random() * 1.4;
+      const vy = (Math.random() - 0.35) * 1.2;
+      m.position.set((Math.random() - 0.5) * 0.4, (Math.random() - 0.5) * 0.9, (Math.random() - 0.5) * 0.4);
+      m.scale.setScalar(0.6 + Math.random() * 0.8);
+      group.add(m);
+      puffs.push({ mesh: m, vx: Math.cos(ang) * spd, vy, vz: Math.sin(ang) * spd });
+    }
+
+    this.scene.add(group);
+    this.smokeBursts.push({ group, geo, mat, puffs, age: 0, maxAge: 0.85 });
+  }
+
+  _updateSmokeBursts(dt) {
+    for (let i = this.smokeBursts.length - 1; i >= 0; i--) {
+      const b = this.smokeBursts[i];
+      b.age += dt;
+      if (b.age >= b.maxAge) {
+        this.scene.remove(b.group);
+        b.geo.dispose();
+        b.mat.dispose();
+        this.smokeBursts.splice(i, 1);
+        continue;
+      }
+      const t = b.age / b.maxAge;
+      b.mat.opacity = 0.78 * (1 - t);
+      for (const p of b.puffs) {
+        p.mesh.position.x += p.vx * dt;
+        p.mesh.position.y += p.vy * dt;
+        p.mesh.position.z += p.vz * dt;
+        p.mesh.scale.addScalar(dt * 1.3);
+      }
+    }
+  }
+
+  _clearSmokeBursts() {
+    for (const b of this.smokeBursts) {
+      this.scene.remove(b.group);
+      b.geo.dispose();
+      b.mat.dispose();
+    }
+    this.smokeBursts.length = 0;
+  }
+
+  startLoop() {
+    if (this.running) return;
+    this.running = true;
+    this.lastTime = performance.now();
+    const tick = (now) => {
+      if (!this.running) return;
+      const dt = Math.min(0.08, Math.max(0.001, (now - this.lastTime) / 1000));
+      this.lastTime = now;
+      this._update(dt);
+      this.renderer.render(this.scene, this.camera);
+      this.rafId = requestAnimationFrame(tick);
+    };
+    this.rafId = requestAnimationFrame(tick);
+  }
+
+  stopLoop() {
+    this.running = false;
+    if (this.rafId !== null) {
+      cancelAnimationFrame(this.rafId);
+      this.rafId = null;
+    }
+  }
+
+  applyWorldState(ws) {
+    if (!ws) return;
+    this.worldState = ws;
+    if (ws.doomsdayActive && !this.doomsdayActive) {
+      this.activateDoomsday();
+    }
+
+    if (this.worldView) {
+      if (Array.isArray(ws.doors)) {
+        for (const d of ws.doors) {
+          if (typeof this.worldView.setDoorOpen === 'function') {
+            this.worldView.setDoorOpen(d.id, Boolean(d.open));
+          }
+        }
+      }
+      if (Array.isArray(ws.collectibles)) {
+        for (const c of ws.collectibles) {
+          if (c.picked && typeof this.worldView.setItemPicked === 'function') {
+            this.worldView.setItemPicked(c.id);
+          }
+        }
+      }
+      if (Array.isArray(ws.puzzles)) {
+        for (const p of ws.puzzles) {
+          if (typeof this.worldView.updatePuzzleVisual === 'function') {
+            this.worldView.updatePuzzleVisual(p);
+          }
+        }
+      }
+      if (ws.exitDoor && typeof this.worldView.setExitUnlocked === 'function') {
+        this.worldView.setExitUnlocked(Boolean(ws.exitDoor.unlocked));
+      }
+    }
+  }
+
+  applyPlayersSnapshot(players = []) {
+    this.latestPlayers = players;
+    const seenIds = new Set();
+
+    for (const p of players) {
+      seenIds.add(p.id);
+      if (p.id === this.myId) {
+        if (p.upgrades) {
+          this.controller.setUpgrades(p.upgrades);
+        }
+        if (this.jumpscareTimer <= 0 && p.state !== this.controller.playerState) {
+          const locker = p.hidingLockerId
+            ? this.worldState?.lockers?.find((l) => l.id === p.hidingLockerId)
+            : null;
+          this.controller.setPlayerState(p.state, locker);
+          this.hudUI.setLockerMode(p.state === 'hiding');
+          if (p.state === 'alive' || p.state === 'hiding') {
+            this.hudUI.setPlayerStateBanner('alive');
+          }
+        }
+        continue;
+      }
+
+      let entry = this.remoteAvatars.get(p.id);
+      if (!entry) {
+        const avatar = createPlayerAvatar(p.characterId || 'minh', p.name || 'Đồng đội');
+        avatar.group.position.set(p.x, p.y || 0, p.z);
+        avatar.group.rotation.y = p.yaw || 0;
+        this.scene.add(avatar.group);
+        entry = {
+          avatar,
+          pos: new THREE.Vector3(p.x, p.y || 0, p.z),
+          targetPos: new THREE.Vector3(p.x, p.y || 0, p.z),
+          yaw: p.yaw || 0,
+          targetYaw: p.yaw || 0,
+          data: p,
+          stepTimer: 0,
+        };
+        this.remoteAvatars.set(p.id, entry);
+      } else {
+        entry.targetPos.set(p.x, p.y || 0, p.z);
+        entry.targetYaw = p.yaw || 0;
+        entry.data = p;
+      }
+    }
+
+    for (const [id, entry] of this.remoteAvatars.entries()) {
+      if (!seenIds.has(id)) {
+        entry.avatar.dispose();
+        this.remoteAvatars.delete(id);
+      }
+    }
+  }
+
+  applyMonsterSnapshot(snapshot) {
+    if (!snapshot) return;
+
+    const list =
+      Array.isArray(snapshot.monsters) && snapshot.monsters.length > 0
+        ? snapshot.monsters
+        : [snapshot];
+
+    const seenIds = new Set();
+    let hasBlindMonster = false;
+
+    for (let i = 0; i < list.length; i++) {
+      const m = list[i];
+      if (!m) continue;
+      const id = m.id || (i === 0 ? 'primary' : `monster-${i}`);
+      const mType = m.monsterType || this.levelConfig?.monsterType || 'shadow';
+      seenIds.add(id);
+      if (mType === 'blind_bandaged') hasBlindMonster = true;
+
+      let entry = this.monsterModels.get(id);
+      if (!entry || entry.monsterType !== mType) {
+        if (entry) {
+          try {
+            entry.model.dispose();
+          } catch {
+            // ignore
+          }
+        }
+        const model = createMonsterModel(mType || this.levelConfig?.chapter || 1);
+        const startPos = new THREE.Vector3(m.x ?? 0, m.y ?? 0, m.z ?? 0);
+        model.group.position.copy(startPos);
+        model.group.rotation.y = m.yaw ?? 0;
+        this.scene.add(model.group);
+        entry = {
+          id,
+          monsterType: mType,
+          model,
+          pos: startPos.clone(),
+          targetPos: startPos.clone(),
+          yaw: m.yaw ?? 0,
+          targetYaw: m.yaw ?? 0,
+          data: m,
+          prevState: m.state || 'patrol',
+          stepTimer: 0,
+          growlTimer: 2.0 + Math.random() * 2.5,
+        };
+        this.monsterModels.set(id, entry);
+      } else {
+        // Snap instantaneously if monster just blinked (> 4.5m jump in one tick)
+        const jumpDist = Math.hypot((m.x ?? 0) - entry.pos.x, (m.z ?? 0) - entry.pos.z);
+        entry.targetPos.set(m.x ?? 0, m.y ?? 0, m.z ?? 0);
+        if (m.blinking || jumpDist > 4.5) {
+          entry.pos.copy(entry.targetPos);
+        }
+        entry.targetYaw = m.yaw ?? 0;
+        entry.data = m;
+
+        if (snapshot.justStunned || m.justStunned || (entry.prevState !== 'stunned' && m.state === 'stunned')) {
+          if (this.audio) this.audio.playMonsterStun(entry.pos);
+        }
+        entry.prevState = m.state || 'patrol';
+      }
+    }
+
+    for (const [id, entry] of this.monsterModels.entries()) {
+      if (!seenIds.has(id)) {
+        try {
+          entry.model.dispose();
+        } catch {
+          // ignore
+        }
+        this.monsterModels.delete(id);
+      }
+    }
+
+    this.controller.emitWalkNoise = hasBlindMonster;
+  }
+
+  triggerLocalJumpscare(finalState = 'downed', monsterPos = null, monsterId = null) {
+    this.jumpscareTimer = 1.12;
+    this.jumpscareAfterState = finalState;
+    this.hudUI.setLockerMode(false);
+    this.hudUI.setJumpscareActive(true);
+    this.hudUI.setStunProgress(0);
+    if (this.audio) this.audio.playJumpscare();
+
+    // Pick the monster that caught us (by id, closest to monsterPos, or closest to camera)
+    let chosen = monsterId ? this.monsterModels.get(monsterId) : null;
+    if (!chosen && this.monsterModels.size > 0) {
+      const refX = monsterPos?.x ?? this.camera.position.x;
+      const refZ = monsterPos?.z ?? this.camera.position.z;
+      let bestDist = Infinity;
+      for (const entry of this.monsterModels.values()) {
+        const d = Math.hypot(entry.pos.x - refX, entry.pos.z - refZ);
+        if (d < bestDist) {
+          bestDist = d;
+          chosen = entry;
+        }
+      }
+    }
+
+    if (chosen) {
+      this.jumpscareMonsterId = chosen.id;
+      if (monsterPos) {
+        chosen.pos.set(monsterPos.x, monsterPos.y || 0, monsterPos.z);
+        chosen.targetPos.copy(chosen.pos);
+      }
+    }
+  }
+
+  _buildActiveColliders() {
+    const colliders = [];
+    if (this.mapData?.walls) {
+      for (const w of this.mapData.walls) colliders.push(w);
+    }
+    if (this.mapData?.props) {
+      for (const pr of this.mapData.props) {
+        if (pr && pr.collider) colliders.push(pr.collider);
+      }
+    }
+    const doors = this.worldState?.doors || this.mapData?.doors || [];
+    for (const d of doors) {
+      if (d && !d.open) {
+        colliders.push(buildDoorCollider(d));
+      }
+    }
+    return colliders;
+  }
+
+  _buildLiveInteractables() {
+    const list = [];
+    const ws = this.worldState;
+    if (!ws) return list;
+
+    // Doors
+    for (const d of ws.doors || []) {
+      list.push({
+        id: d.id,
+        kind: 'door',
+        label: d.locked
+          ? `Cửa ${d.roomName || ''} (Đang khóa)`
+          : d.open
+            ? `Đóng cửa ${d.roomName || ''}`.trim()
+            : `Mở cửa ${d.roomName || ''}`.trim(),
+        position: { x: d.position.x, y: 1.35, z: d.position.z },
+        radius: 2.5,
+        data: d,
+      });
+    }
+
+    // Lockers
+    for (const l of ws.lockers || []) {
+      const occupied = Boolean(l.occupantId && l.occupantId !== this.myId);
+      list.push({
+        id: l.id,
+        kind: 'locker',
+        label: occupied ? 'Tủ sắt (Đã có người trốn)' : 'Trốn vào tủ sắt',
+        position: { x: l.position.x, y: 1.3, z: l.position.z },
+        radius: 2.4,
+        disabled: occupied,
+        data: l,
+      });
+    }
+
+    // Unpicked Collectibles (coins, fuses, keycards, notes, relics)
+    for (const c of ws.collectibles || []) {
+      if (c.picked) continue;
+      let prefix = 'Nhặt';
+      if (c.kind === 'note') prefix = 'Đọc ghi chú:';
+      const itemLabel = c.relicName || c.label || 'Vật phẩm';
+      list.push({
+        id: c.id,
+        kind: 'collectible',
+        label: `${prefix} ${itemLabel}`,
+        position: c.position,
+        radius: 2.5,
+        data: c,
+      });
+    }
+
+    // Unsolved Puzzles (All 8 types across Chapters 1-5)
+    for (const p of ws.puzzles || []) {
+      if (p.solved) continue;
+
+      if (p.type === PUZZLE_TYPES.SYMBOLS && Array.isArray(p.data?.switches)) {
+        for (const sw of p.data.switches) {
+          if (sw.pressed) continue;
+          list.push({
+            id: sw.id,
+            kind: 'symbol_switch',
+            label: `Nhấn công tắc ${sw.symbolName || sw.symbolId} (${sw.glyph || ''})`,
+            position: sw.position,
+            radius: 2.4,
+            data: { puzzle: p, switchObj: sw },
+          });
+        }
+      } else if (p.type === PUZZLE_TYPES.STEAM_VALVES && Array.isArray(p.data?.valves)) {
+        for (const valve of p.data.valves) {
+          if (valve.closed) continue;
+          list.push({
+            id: valve.id,
+            kind: 'steam_valve',
+            label: `Khóa ${valve.label || 'van hơi nước'}`,
+            position: valve.position,
+            radius: 2.5,
+            data: { puzzleId: p.id, valveId: valve.id, valve, puzzle: p },
+          });
+        }
+      } else if (p.type === PUZZLE_TYPES.COLOR_BREAKER) {
+        const cur = p.data?.currentProgress?.length || 0;
+        const tot = p.data?.sequence?.length || 4;
+        list.push({
+          id: p.id,
+          kind: 'puzzle_color_breaker',
+          label: `Mở bảng công tắc màu (${cur}/${tot})`,
+          position: p.position,
+          radius: 2.6,
+          data: p,
+        });
+      } else if (p.type === PUZZLE_TYPES.BACKUP_GENERATORS && Array.isArray(p.data?.generators)) {
+        for (const gen of p.data.generators) {
+          if (gen.activated) continue;
+          list.push({
+            id: gen.id,
+            kind: 'backup_generator',
+            label: `Kích hoạt ${gen.label || `Trạm Phát Điện #${gen.order}`}`,
+            position: gen.position,
+            radius: 2.6,
+            data: { puzzleId: p.id, generatorId: gen.id, order: gen.order, generator: gen, puzzle: p },
+          });
+        }
+      } else if (p.type === PUZZLE_TYPES.RELIC_ALTAR) {
+        const placed = p.data?.placedCount || 0;
+        const req = p.data?.requiredCount || p.data?.slots?.length || 3;
+        list.push({
+          id: p.id,
+          kind: 'puzzle_relic_altar',
+          label: `Đặt Cổ Vật Lên Bệ Thờ (${placed}/${req})`,
+          position: p.position,
+          radius: 2.8,
+          data: p,
+        });
+      } else {
+        let label = p.title || 'Tương tác cơ chế';
+        if (p.type === PUZZLE_TYPES.FUSE) {
+          const cur = p.data?.installedCount || 0;
+          const req = p.data?.requiredCount || 2;
+          label = `Lắp Cầu Chì (${cur}/${req})`;
+        } else if (p.type === PUZZLE_TYPES.KEYPAD) {
+          label = 'Mở Bàn Phím Mật Mã';
+        } else if (p.type === PUZZLE_TYPES.KEYCARD) {
+          label = `Quẹt ${p.data?.keycardName || 'Thẻ Từ'}`;
+        }
+        list.push({
+          id: p.id,
+          kind: 'puzzle',
+          label,
+          position: p.position,
+          radius: 2.6,
+          data: p,
+        });
+      }
+    }
+
+    // Visible Clues on walls (Keypad digits & Color Breaker whiteboard diagrams)
+    for (const clue of this.mapData?.clues || []) {
+      if (clue.requiresFlashlight) continue;
+      const clueLabel = clue.kind === 'color_diagram'
+        ? 'Xem sơ đồ bảng điện màu (Bảng Trắng)'
+        : `Xem mảnh giấy (${clue.shortLabel || 'Manh mối'})`;
+      list.push({
+        id: clue.id,
+        kind: 'clue',
+        label: clueLabel,
+        position: clue.position,
+        radius: 2.5,
+        data: clue,
+      });
+    }
+
+    // Exit Door
+    if (ws.exitDoor?.position) {
+      const unlocked = Boolean(ws.exitDoor.unlocked);
+      list.push({
+        id: ws.exitDoor.id || 'exit-door',
+        kind: 'exit',
+        label: unlocked
+          ? `Thoát qua ${ws.exitDoor.label || 'Cửa Thoát Hiểm'} (ĐÃ MỞ!)`
+          : `${ws.exitDoor.label || 'Cửa Thoát Hiểm'} (Cần giải đủ câu đố)`,
+        position: { x: ws.exitDoor.position.x, y: 1.5, z: ws.exitDoor.position.z },
+        radius: 3.1,
+        data: ws.exitDoor,
+      });
+    }
+
+    return list;
+  }
+
+  _update(dt) {
+    if (!this.mapData) return;
+
+    const colliders = this._buildActiveColliders();
+    const interactables = this._buildLiveInteractables();
+    const downedTeammates = this.latestPlayers.filter(
+      (p) => p.id !== this.myId && p.state === 'downed'
+    );
+
+    const jumpscareActive = this.jumpscareTimer > 0;
+
+    // 1. Update local PlayerController
+    const ctrlInfo = this.controller.update(dt, {
+      colliders,
+      interactables,
+      downedTeammates,
+      clues: this.mapData.clues || [],
+      jumpscareActive,
+    });
+
+    // 2. Update Remote Player Avatars & 3D spatial footsteps
+    const lerpK = 1 - Math.exp(-12 * dt);
+    for (const entry of this.remoteAvatars.values()) {
+      entry.pos.lerp(entry.targetPos, lerpK);
+      let dYaw = entry.targetYaw - entry.yaw;
+      while (dYaw > Math.PI) dYaw -= Math.PI * 2;
+      while (dYaw < -Math.PI) dYaw += Math.PI * 2;
+      entry.yaw += dYaw * lerpK;
+
+      const d = entry.data;
+      entry.avatar.group.visible = d.state !== 'dead';
+      entry.avatar.group.position.copy(entry.pos);
+      entry.avatar.group.rotation.y = entry.yaw;
+      entry.avatar.setPose(
+        {
+          anim: d.anim || 'idle',
+          pitch: d.pitch || 0,
+          speed: d.speed || 0,
+          flashlightOn: Boolean(d.flashlightOn && d.state === 'alive'),
+          batteryRatio: (d.battery ?? 100) / 100,
+        },
+        dt
+      );
+
+      if (d.state === 'alive' && (d.anim === 'walk' || d.anim === 'run')) {
+        const interval = d.anim === 'run' ? 0.35 : 0.56;
+        entry.stepTimer += dt;
+        if (entry.stepTimer >= interval) {
+          entry.stepTimer = 0;
+          if (this.audio) this.audio.playFootstep(entry.pos, d.anim === 'run', false);
+        }
+      }
+    }
+
+    // 3. Update ALL Active Monster 3D Models, Spatial Sounds, Light Suppressors & Mist Interference
+    let nearestMonsterDist = 999;
+    let anyMonsterChasing = false;
+    const lightSuppressors = [];
+    let mistInterference = 0;
+
+    for (const entry of this.monsterModels.values()) {
+      const mData = entry.data || {};
+      const isJumpscareTarget = jumpscareActive && entry.id === this.jumpscareMonsterId;
+
+      if (!isJumpscareTarget) {
+        entry.pos.lerp(entry.targetPos, 1 - Math.exp(-10 * dt));
+        let mdy = entry.targetYaw - entry.yaw;
+        while (mdy > Math.PI) mdy -= Math.PI * 2;
+        while (mdy < -Math.PI) mdy += Math.PI * 2;
+        entry.yaw += mdy * (1 - Math.exp(-10 * dt));
+      }
+
+      entry.model.group.position.copy(entry.pos);
+      entry.model.group.rotation.y = entry.yaw;
+      entry.model.update(dt, {
+        state: isJumpscareTarget ? 'jumpscare' : (mData.state || 'patrol'),
+        speed: mData.speed || 0,
+        stunProgress: mData.stunProgress || 0,
+        listening: Boolean(mData.listening),
+        mimicDistortion: mData.mimicDistortion || 0,
+        isolatedRage: Boolean(mData.isolatedRage),
+        blinking: Boolean(mData.blinking),
+        blinkAlpha: mData.blinkAlpha ?? (mData.blinking ? 0.15 : 1.0),
+      });
+
+      const dist = this.camera.position.distanceTo(entry.pos);
+      if (dist < nearestMonsterDist) nearestMonsterDist = dist;
+      if (mData.state === 'chase' && dist < 24) anyMonsterChasing = true;
+
+      // Chapter 4 Bóng Đêm Hầm Mỏ suppresses lights within 8.5m
+      if (entry.monsterType === 'mine_stalker') {
+        lightSuppressors.push({ x: entry.pos.x, z: entry.pos.z, radius: 8.5 });
+      }
+
+      // Chapter 5 Thực Thể Rừng Sương causes flashlight electromagnetic interference within 11m
+      if (entry.monsterType === 'mist_entity' && dist < 11.0) {
+        const factor = Math.max(0, Math.min(1, (11.0 - dist) / 8.5));
+        if (factor > mistInterference) mistInterference = factor;
+      }
+
+      // Spatial heavy monster footsteps (skip for floating mist_entity)
+      const mSpeed = mData.speed || 0;
+      if (!jumpscareActive && mSpeed > 0.3 && mData.state !== 'stunned' && entry.monsterType !== 'mist_entity') {
+        const interval = Math.max(0.28, 0.92 / Math.max(1.2, mSpeed * 0.65));
+        entry.stepTimer += dt;
+        if (entry.stepTimer >= interval) {
+          entry.stepTimer = 0;
+          if (dist < 32 && this.audio) {
+            this.audio.playMonsterFootstep(entry.pos);
+          }
+        }
+      }
+
+      // Eerie monster growls when close or chasing
+      entry.growlTimer -= dt;
+      if (!jumpscareActive && entry.growlTimer <= 0 && dist < 24) {
+        const chasing = mData.state === 'chase';
+        entry.growlTimer = chasing ? (2.2 + Math.random() * 2.2) : (5.0 + Math.random() * 5.0);
+        if (this.audio) {
+          this.audio.playMonsterGrowl(entry.pos, chasing ? 0.9 : 0.45);
+        }
+      }
+    }
+
+    // 4. Handle Jumpscare Camera Lock + Violent Shake OR Spectator Camera
+    if (jumpscareActive) {
+      this._updateJumpscareCamera(dt);
+    } else if (this.controller.playerState === 'dead') {
+      this._updateSpectatorCamera(dt);
+    }
+
+    // 5. Flashlight-on-Monster-Face Stun Raycast (across all non-blind monsters!)
+    const flashStats = getFlashlightStats(this.controller.flashlightLevel);
+    const flashlightActive = Boolean(
+      this.controller.flashlightOn &&
+      this.controller.battery > 0 &&
+      this.controller.playerState === 'alive' &&
+      !jumpscareActive
+    );
+
+    this.camera.getWorldDirection(this._camDir);
+    const hitEntry = this._findFlashlightHitMonster(flashlightActive, flashStats, colliders);
+    const shiningAtFace = Boolean(hitEntry);
+    this.controller.shiningMonsterFace = shiningAtFace;
+
+    if (shiningAtFace) {
+      this.flashlightHitTimer += dt;
+      if (this.flashlightHitTimer >= 0.09) {
+        this.flashlightHitTimer = 0;
+        if (this.cb.onFlashlightHitMonster) {
+          this.cb.onFlashlightHitMonster(true, 1.0, hitEntry.id);
+        }
+      }
+    } else {
+      this.flashlightHitTimer = 0.09;
+    }
+
+    // Compute highest visible stun progress among non-blind monsters
+    let maxStunProg = 0;
+    let anyStunned = false;
+    for (const entry of this.monsterModels.values()) {
+      if (entry.monsterType === 'blind_bandaged') continue;
+      const p = entry.data?.stunProgress || 0;
+      if (p > maxStunProg) maxStunProg = p;
+      if (entry.data?.state === 'stunned') anyStunned = true;
+    }
+    const showStunRatio =
+      shiningAtFace || maxStunProg > 0.05
+        ? Math.max(maxStunProg, shiningAtFace ? 0.06 : 0)
+        : 0;
+    this.hudUI.setStunProgress(anyStunned ? 1 : showStunRatio);
+
+    // 6. Update First-Person Arm + Flashlight Rig (with Ch5 mist_entity interference!)
+    if (this.fpRig) {
+      const hideRig =
+        this.controller.playerState === 'hiding' ||
+        this.controller.playerState === 'downed' ||
+        this.controller.playerState === 'dead' ||
+        jumpscareActive;
+
+      this.fpRig.update(dt, {
+        flashlightOn: flashlightActive,
+        batteryRatio: this.controller.battery / 100,
+        flashlightLevel: this.controller.flashlightLevel,
+        hidden: hideRig,
+        isMoving: ctrlInfo.moving,
+        isRunning: ctrlInfo.running,
+        speed: this.controller.speed,
+        mouseDeltaX: ctrlInfo.swayX,
+        mouseDeltaY: ctrlInfo.swayY,
+        shiningMonster: shiningAtFace,
+        stunProgress: maxStunProg,
+        interference: mistInterference,
+      });
+    }
+
+    // 7. Màn 50 "Đêm Tận" smooth blood-red fog transition
+    const targetDoom = this.doomsdayActive ? 1 : 0;
+    if (Math.abs(targetDoom - this.doomsdayFactor) > 0.001) {
+      this.doomsdayFactor += (targetDoom - this.doomsdayFactor) * Math.min(1, dt * 1.4);
+      if (this.scene.fog) {
+        this._tempFogColor.copy(this.baseFogColor).lerp(this.doomsdayFogColor, this.doomsdayFactor);
+        this.scene.fog.color.copy(this._tempFogColor);
+        this.scene.fog.density = this.baseFogDensity + this.doomsdayFactor * 0.018;
+        if (this.scene.background && this.scene.background.isColor) {
+          this.scene.background.copy(this._tempFogColor);
+        }
+      }
+    }
+
+    // 8. Update 3D Map Animations, UV Symbols, Màn 30 Trailing Light-Out, Ch4 Light Suppressors & Doomsday
+    if (this.worldView && typeof this.worldView.update === 'function') {
+      let poppedViaCallback = false;
+      const worldStateWithPos = this.worldState
+        ? { ...this.worldState, localPlayerPos: this.camera.position, playerPos: this.camera.position }
+        : { localPlayerPos: this.camera.position, playerPos: this.camera.position };
+
+      const updateRes = this.worldView.update(dt, worldStateWithPos, {
+        on: flashlightActive,
+        origin: this.camera.position,
+        position: this.camera.position,
+        playerPos: this.camera.position,
+        direction: this._camDir,
+        distance: flashStats.distance,
+        angle: flashStats.angle,
+        intensity: flashStats.intensity,
+        lightSuppressors,
+        doomsdayFactor: this.doomsdayFactor,
+        onLightPop: (pos) => {
+          poppedViaCallback = true;
+          if (this.audio && typeof this.audio.playLightPop === 'function') {
+            this.audio.playLightPop(pos);
+          }
+        },
+      });
+
+      if (!poppedViaCallback && updateRes && this.audio && typeof this.audio.playLightPop === 'function') {
+        const poppedList = Array.isArray(updateRes)
+          ? updateRes
+          : Array.isArray(updateRes.poppedLights)
+            ? updateRes.poppedLights
+            : [];
+        for (const item of poppedList) {
+          const pos = item?.position || item;
+          if (pos && Number.isFinite(pos.x)) {
+            this.audio.playLightPop(pos);
+          }
+        }
+      }
+    }
+
+    // 9. Update 3D Smoke Bursts & Ping Pillars
+    this._updateSmokeBursts(dt);
+    if (this.chatAndPing) {
+      this.chatAndPing.update(dt, this.camera, window.innerWidth, window.innerHeight);
+    }
+
+    // 10. Update 3D Spatial Audio Listener, Ambient Tension & Danger Vignette
+    if (this.audio) {
+      this.audio.updateListener(this.camera.position, this._camDir, this._camUp);
+      this.audio.setAmbientState({
+        active: true,
+        isBlackout: Boolean(this.levelConfig?.isBlackout),
+        hasHospitalAlarm: Boolean(this.levelConfig?.hasHospitalAlarm),
+        hasTrailingBlackout: Boolean(this.levelConfig?.hasTrailingBlackout),
+        isMine: this.levelConfig?.chapter === 4,
+        isDoomsday: this.doomsdayActive,
+        isChase: anyMonsterChasing || this.doomsdayActive,
+        monsterDist: nearestMonsterDist,
+        exhausted: Boolean(this.controller.exhausted && this.controller.playerState === 'alive'),
+      });
+    }
+
+    const dangerIntensity =
+      !jumpscareActive && nearestMonsterDist < 14
+        ? Math.max(0, Math.min(1, (14 - nearestMonsterDist) / 11)) * (anyMonsterChasing ? 1.0 : 0.6)
+        : 0;
+    this.hudUI.setDangerIntensity(dangerIntensity);
+
+    // 11. Update HUD Vitals & Send 20 Hz Network Update
+    const meServer = this.latestPlayers.find((p) => p.id === this.myId);
+    this.hudUI.updateVitals({
+      stamina: this.controller.stamina,
+      maxStamina: this.controller.maxStamina,
+      exhausted: this.controller.exhausted,
+      speedBoostSec: this.controller.speedBoostSec,
+      battery: this.controller.battery,
+      flashlightOn: this.controller.flashlightOn,
+      coins: meServer?.coins,
+      batteries: meServer?.inventory?.batteries,
+      energyDrinks: meServer?.inventory?.energyDrinks,
+      notesCount: meServer?.inventory?.notes?.length,
+    });
+
+    this.netSyncTimer += dt;
+    if (this.netSyncTimer >= 0.05) {
+      this.netSyncTimer = 0;
+      if (this.cb.onSendPlayerUpdate) {
+        this.cb.onSendPlayerUpdate(this.controller.getSnapshotPayload());
+      }
+    }
+  }
+
+  _findFlashlightHitMonster(flashlightActive, flashStats, colliders) {
+    if (!flashlightActive || this.monsterModels.size === 0) return null;
+
+    let bestEntry = null;
+    let bestDist = Infinity;
+
+    for (const entry of this.monsterModels.values()) {
+      // Chapter 2 Kẻ Mù Băng Gạc is blind & immune to flashlight stun
+      if (entry.monsterType === 'blind_bandaged') continue;
+      const st = entry.data?.state;
+      if (st === 'stunned' || st === 'retreat' || st === 'jumpscare') continue;
+
+      entry.model.eyeWorldPos(this._monsterEyePos);
+      const dist = this.camera.position.distanceTo(this._monsterEyePos);
+      if (dist > Math.min(17.5, flashStats.distance) || dist < 0.4 || dist >= bestDist) continue;
+
+      this._toMonster.subVectors(this._monsterEyePos, this.camera.position).normalize();
+      if (this._camDir.dot(this._toMonster) < 0.945) continue;
+
+      const ax = this.camera.position.x;
+      const az = this.camera.position.z;
+      const bx = this._monsterEyePos.x;
+      const bz = this._monsterEyePos.z;
+      let blocked = false;
+      for (const box of colliders) {
+        if (segmentIntersectsAABB(ax, az, bx, bz, box)) {
+          blocked = true;
+          break;
+        }
+      }
+      if (!blocked) {
+        bestDist = dist;
+        bestEntry = entry;
+      }
+    }
+
+    return bestEntry;
+  }
+
+  _updateJumpscareCamera(dt) {
+    this.jumpscareTimer -= dt;
+    const entry =
+      (this.jumpscareMonsterId && this.monsterModels.get(this.jumpscareMonsterId)) ||
+      this.monsterModels.values().next().value;
+
+    if (entry) {
+      entry.model.eyeWorldPos(this._monsterEyePos);
+      const fwdX = Math.sin(entry.yaw);
+      const fwdZ = Math.cos(entry.yaw);
+      const shakeX = (Math.random() - 0.5) * 0.14;
+      const shakeY = (Math.random() - 0.5) * 0.14;
+      const shakeZ = (Math.random() - 0.5) * 0.12;
+
+      this.camera.position.set(
+        this._monsterEyePos.x + fwdX * 0.74 + shakeX,
+        this._monsterEyePos.y - 0.06 + shakeY,
+        this._monsterEyePos.z + fwdZ * 0.74 + shakeZ
+      );
+      this.camera.lookAt(
+        this._monsterEyePos.x + shakeX * 0.3,
+        this._monsterEyePos.y + shakeY * 0.3,
+        this._monsterEyePos.z
+      );
+    }
+
+    if (this.jumpscareTimer <= 0) {
+      this.jumpscareTimer = 0;
+      this.jumpscareMonsterId = null;
+      this.hudUI.setJumpscareActive(false);
+      this.controller.setPlayerState(this.jumpscareAfterState);
+      if (this.jumpscareAfterState === 'downed') {
+        this.hudUI.setPlayerStateBanner('downed');
+      } else if (this.jumpscareAfterState === 'dead') {
+        this._cycleSpectatorTarget();
+      }
+    }
+  }
+
+  _cycleSpectatorTarget() {
+    const candidates = this.latestPlayers.filter(
+      (p) => p.id !== this.myId && (p.state === 'alive' || p.state === 'hiding')
+    );
+    if (candidates.length === 0) {
+      this.spectatorTargetId = null;
+      this.hudUI.setPlayerStateBanner('dead', '');
+      return;
+    }
+    const idx = candidates.findIndex((c) => c.id === this.spectatorTargetId);
+    const next = candidates[(idx + 1) % candidates.length];
+    this.spectatorTargetId = next.id;
+    this.hudUI.setPlayerStateBanner('dead', next.name);
+  }
+
+  _updateSpectatorCamera(dt) {
+    let target = this.latestPlayers.find(
+      (p) => p.id === this.spectatorTargetId && (p.state === 'alive' || p.state === 'hiding')
+    );
+    if (!target) {
+      this._cycleSpectatorTarget();
+      target = this.latestPlayers.find((p) => p.id === this.spectatorTargetId);
+    }
+    if (!target) return;
+
+    const entry = this.remoteAvatars.get(target.id);
+    const tx = entry ? entry.pos.x : target.x;
+    const tz = entry ? entry.pos.z : target.z;
+    const tyaw = entry ? entry.yaw : target.yaw || 0;
+
+    const backX = Math.sin(tyaw) * 1.45;
+    const backZ = Math.cos(tyaw) * 1.45;
+    const desired = new THREE.Vector3(tx + backX, PLAYER_EYE_HEIGHT + 0.35, tz + backZ);
+    this.camera.position.lerp(desired, 1 - Math.exp(-8 * dt));
+    this.camera.lookAt(tx - Math.sin(tyaw) * 2.5, PLAYER_EYE_HEIGHT - 0.1, tz - Math.cos(tyaw) * 2.5);
+  }
+
+  _handleLocalPing() {
+    if (!this.cb.onSendPing) return;
+    this._raycaster.setFromCamera(this._centerNDC, this.camera);
+    this._raycaster.far = 24;
+
+    let hitPos = null;
+    if (this.worldView?.group) {
+      const hits = this._raycaster.intersectObject(this.worldView.group, true);
+      if (hits && hits.length > 0) {
+        hitPos = hits[0].point;
+      }
+    }
+
+    if (!hitPos) {
+      this.camera.getWorldDirection(this._camDir);
+      hitPos = new THREE.Vector3()
+        .copy(this.camera.position)
+        .addScaledVector(this._camDir, 8);
+      hitPos.y = 0.05;
+    }
+
+    this.cb.onSendPing({
+      x: Number(hitPos.x.toFixed(3)),
+      y: Number(Math.max(0.05, Math.min(2.2, hitPos.y)).toFixed(3)),
+      z: Number(hitPos.z.toFixed(3)),
+      label: this.controller.currentTarget?.label || 'Đánh dấu vị trí',
+    });
+  }
+
+  getRelativeDirectionLabel(worldPos) {
+    if (!worldPos || !Number.isFinite(worldPos.x) || !Number.isFinite(worldPos.z)) return '';
+    const dx = worldPos.x - this.camera.position.x;
+    const dz = worldPos.z - this.camera.position.z;
+    const dist = Math.hypot(dx, dz);
+    if (dist < 1.2) return 'ngay bên cạnh';
+
+    this.camera.getWorldDirection(this._camDir);
+    const fx = this._camDir.x;
+    const fz = this._camDir.z;
+    const flen = Math.hypot(fx, fz) || 1;
+    const nfx = fx / flen;
+    const nfz = fz / flen;
+    const ndx = dx / dist;
+    const ndz = dz / dist;
+
+    const dot = nfx * ndx + nfz * ndz;
+    const rightDot = -nfz * ndx + nfx * ndz;
+    if (dot > 0.6) return 'phía trước';
+    if (dot < -0.6) return 'sau lưng';
+    return rightDot > 0 ? 'bên phải' : 'bên trái';
+  }
+
+  dispose() {
+    this.clearLevel();
+    this.controller.dispose();
+    window.removeEventListener('resize', this._onResize);
+    this.renderer.dispose();
+    if (this.renderer.domElement.parentNode) {
+      this.renderer.domElement.parentNode.removeChild(this.renderer.domElement);
+    }
+  }
+}

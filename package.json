@@ -1,0 +1,19 @@
+{
+  "name": "silent-mist",
+  "version": "1.0.0",
+  "description": "Silent Mist - Game kinh dị 3D góc nhìn thứ nhất Co-op (1-4 người) trên trình duyệt với Three.js và Socket.io",
+  "type": "module",
+  "main": "server/index.js",
+  "engines": {
+    "node": ">=18.0.0"
+  },
+  "scripts": {
+    "start": "node server/index.js",
+    "dev": "node server/index.js"
+  },
+  "dependencies": {
+    "express": "^4.21.2",
+    "socket.io": "^4.8.1",
+    "three": "^0.170.0"
+  }
+}
