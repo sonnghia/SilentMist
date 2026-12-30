@@ -979,10 +979,9 @@ export function createPlayerAvatar(characterId = 'minh', playerName = '') {
   };
 
   function updateFlashlightVisuals(on, batteryRatio, isDowned) {
-    const ratio = Math.max(0, Math.min(1, batteryRatio > 1 ? batteryRatio / 100 : batteryRatio));
-    const flicker = on ? computeLowBatteryFlicker(elapsed, ratio) : 0;
+    // Unlimited battery: remote teammates' flashlights never dim or flicker from battery drain
     const dimmedFactor = isDowned ? 0.32 : 1.0;
-    const power = on ? flicker * dimmedFactor : 0;
+    const power = on ? dimmedFactor : 0;
 
     flSpotLight.visible = power > 0.01;
     flSpotLight.intensity = 8.5 * power;

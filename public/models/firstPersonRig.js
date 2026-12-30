@@ -548,8 +548,8 @@ export function createFirstPersonRig(camera, characterId = 'minh') {
     );
     rigPivot.visible = hideBlend < 0.96;
 
-    // SpotLight & beam power (combines low-battery flicker + supernatural interference from Thực Thể Rừng Sương)
-    const flicker = isOn && !isHidden ? computeBatteryFlicker(elapsed, batteryRatio) : 0;
+    // Unlimited battery: flashlight always runs at 100% power without low-battery flicker
+    const flicker = isOn && !isHidden ? 1.0 : 0;
     const interferenceFactor =
       isOn && !isHidden ? computeInterferenceFactor(elapsed, interference) : 1;
     const power = isOn && !isHidden ? flicker * interferenceFactor : 0;

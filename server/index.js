@@ -17,9 +17,16 @@ const PORT = Number(process.env.PORT) || 3000;
 const app = express();
 app.use(express.json());
 
-// Serve Three.js ES module bundle and static client files
-app.use('/vendor/three', express.static(THREE_BUILD_DIR));
-app.use('/', express.static(PUBLIC_DIR));
+// Serve Three.js ES module bundle and static client files (no-cache on app files so updates apply immediately)
+app.use('/vendor/three', express.static(THREE_BUILD_DIR, { maxAge: '7d' }));
+app.use(
+  '/',
+  express.static(PUBLIC_DIR, {
+    setHeaders: (res) => {
+      res.setHeader('Cache-Control', 'no-cache, must-revalidate');
+    },
+  })
+);
 
 const roomManager = new RoomManager();
 
