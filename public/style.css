@@ -2403,3 +2403,55 @@ select:focus {
   font-style: italic;
   line-height: 1.55;
 }
+
+
+/* =========================================================================
+   KẺ KÉO BÓNG (SNATCHER) PURPLE THREAT INDICATOR & ABDUCTION OVERLAYS
+   ========================================================================= */
+.threat-arc-wrap.is-snatcher .threat-arc-svg {
+  filter: drop-shadow(0 0 10px rgba(178, 86, 255, 0.92));
+}
+
+.threat-arc-wrap.is-snatcher.is-chasing .threat-arc-svg {
+  filter: drop-shadow(0 0 16px rgba(202, 114, 255, 1));
+}
+
+#abduct-jumpscare-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 44;
+  pointer-events: none;
+  background: radial-gradient(circle at 50% 50%, rgba(162, 62, 255, 0.16), rgba(34, 6, 56, 0.78) 64%, rgba(6, 2, 12, 0.95));
+  animation: abductPurpleStrobe 0.11s steps(2) infinite;
+}
+
+@keyframes abductPurpleStrobe {
+  0% { opacity: 0.92; filter: contrast(1.45) hue-rotate(-8deg); }
+  50% { opacity: 0.48; filter: contrast(1.1) brightness(0.75); }
+  100% { opacity: 0.95; filter: contrast(1.55) hue-rotate(10deg); }
+}
+
+#abduct-fade-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 45;
+  pointer-events: none;
+  background: radial-gradient(circle at 50% 50%, #10041c, #020105 78%);
+  animation: abductDarkFade 0.5s ease-in-out forwards;
+}
+
+@keyframes abductDarkFade {
+  0% { opacity: 0.35; }
+  45% { opacity: 1; }
+  100% { opacity: 0.92; }
+}
+
+#abduct-daze-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 24;
+  pointer-events: none;
+  background: radial-gradient(circle at 50% 50%, transparent 38%, rgba(114, 42, 186, 0.38) 76%, rgba(18, 4, 34, 0.85));
+  backdrop-filter: blur(4px);
+  transition: opacity 0.08s linear;
+}

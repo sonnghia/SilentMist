@@ -363,6 +363,7 @@ export const SOCKET_EVENTS = {
   PLAYER_DOWNED: 'player:downed',
   PLAYER_REVIVED: 'player:revived',
   PLAYER_DEAD: 'player:dead',
+  PLAYER_ABDUCTED: 'player:abducted',
   GAME_OVER: 'game:over',
   LEVEL_COMPLETE: 'game:levelComplete',
   DOOMSDAY_TRIGGER: 'game:doomsday',

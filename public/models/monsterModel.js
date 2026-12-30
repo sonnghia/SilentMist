@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { createSnatcherModel } from './snatcherModel.js';
 
 let sharedEyeHaloTexture = null;
 let sharedRedBeamTexture = null;
@@ -3046,6 +3047,7 @@ function createMistEntityMonster() {
 export function createMonsterModel(chapterOrType = 1) {
   if (typeof chapterOrType === 'string') {
     const type = chapterOrType.trim().toLowerCase();
+    if (type === 'snatcher') return createSnatcherModel();
     if (type === 'blind_bandaged') return createBlindBandagedMonster();
     if (type === 'mimic') return createMimicMonster();
     if (type === 'mine_stalker') return createMineStalkerMonster();

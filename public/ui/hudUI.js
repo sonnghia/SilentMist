@@ -36,6 +36,9 @@ export class HudUI {
         <div class="locker-banner">Đang ẩn nấp trong tủ sắt • Nhấn <span class="kbd">E</span> để bước ra</div>
       </div>
       <div id="jumpscare-overlay" class="hidden"></div>
+      <div id="abduct-jumpscare-overlay" class="hidden"></div>
+      <div id="abduct-fade-overlay" class="hidden"></div>
+      <div id="abduct-daze-overlay" class="hidden"></div>
 
       <!-- Top-Left: Level & Objectives -->
       <div class="hud-top-left">
@@ -144,6 +147,9 @@ export class HudUI {
       exhaustedOverlay: this.hudRoot.querySelector('#exhausted-overlay'),
       lockerOverlay: this.hudRoot.querySelector('#locker-overlay'),
       jumpscareOverlay: this.hudRoot.querySelector('#jumpscare-overlay'),
+      abductJumpscareOverlay: this.hudRoot.querySelector('#abduct-jumpscare-overlay'),
+      abductFadeOverlay: this.hudRoot.querySelector('#abduct-fade-overlay'),
+      abductDazeOverlay: this.hudRoot.querySelector('#abduct-daze-overlay'),
       levelTitle: this.hudRoot.querySelector('#hud-level-title'),
       chapterSub: this.hudRoot.querySelector('#hud-chapter-sub'),
       blackoutTag: this.hudRoot.querySelector('#hud-blackout-tag'),
@@ -689,6 +695,7 @@ export class HudUI {
 
     for (const t of threats) {
       const id = String(t.id || 'primary');
+      const isSnatcher = t.variant === 'snatcher';
       seen.add(id);
 
       let wrap = this._threatNodes.get(id);
@@ -706,6 +713,19 @@ export class HudUI {
         this._threatNodes.set(id, wrap);
       }
 
+      const outer = wrap.querySelector('.threat-arc-outer');
+      const inner = wrap.querySelector('.threat-arc-inner');
+      const chev = wrap.querySelector('.threat-chevron');
+      if (isSnatcher) {
+        if (outer) outer.setAttribute('stroke', 'rgba(184,92,255,0.96)');
+        if (inner) inner.setAttribute('stroke', 'rgba(224,174,255,0.72)');
+        if (chev) chev.setAttribute('fill', '#c46bff');
+      } else {
+        if (outer) outer.setAttribute('stroke', 'rgba(255,40,56,0.95)');
+        if (inner) inner.setAttribute('stroke', 'rgba(255,150,158,0.65)');
+        if (chev) chev.setAttribute('fill', '#ff2a3c');
+      }
+
       const intensity = Math.max(0.15, Math.min(1, Number(t.intensity) || 0.3));
       const chasing = Boolean(t.chasing);
       const pulseFreq = chasing || t.enraged ? 9.5 + intensity * 7.5 : 3.2 + intensity * 4.5;
@@ -714,6 +734,7 @@ export class HudUI {
       const scale = 0.96 + (chasing ? 0.08 : 0.04) * intensity * pulse;
 
       wrap.classList.toggle('is-chasing', chasing || Boolean(t.enraged));
+      wrap.classList.toggle('is-snatcher', isSnatcher);
       wrap.style.opacity = finalOpacity.toFixed(3);
       wrap.style.transform = `rotate(${t.angleDeg.toFixed(1)}deg) scale(${scale.toFixed(3)})`;
     }
@@ -722,6 +743,19 @@ export class HudUI {
       if (!seen.has(id)) {
         node.style.opacity = '0';
       }
+    }
+  }
+
+  /**
+   * Controls Kẻ Kéo Bóng (Snatcher) non-lethal abduction visual overlays:
+   * 'jumpscare' (purple/black strobe) | 'fade' (0.5s dark transition) | 'daze' (2s blurred purple edges) | 'none'
+   */
+  setAbductionVisual(phase, dazeOpacity = 1) {
+    this.els.abductJumpscareOverlay.classList.toggle('hidden', phase !== 'jumpscare');
+    this.els.abductFadeOverlay.classList.toggle('hidden', phase !== 'fade');
+    this.els.abductDazeOverlay.classList.toggle('hidden', phase !== 'daze');
+    if (phase === 'daze') {
+      this.els.abductDazeOverlay.style.opacity = String(Math.max(0, Math.min(1, dazeOpacity)));
     }
   }
 }

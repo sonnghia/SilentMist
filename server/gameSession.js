@@ -4,6 +4,7 @@ import {
   MAX_LEVELS,
   MAX_REVIVES_PER_LEVEL,
   PLAYER_EYE_HEIGHT,
+  PLAYER_RADIUS,
   PUZZLE_TYPES,
   REVIVE_DURATION_SEC,
   REVIVE_INVULN_SEC,
@@ -12,7 +13,7 @@ import {
   getStaminaStats,
   getUpgradePrice,
 } from '../public/engine/constants.js';
-import { generateLevelMap } from '../public/generator/mapGenerator.js';
+import { generateLevelMap, resolveCircleWallCollision } from '../public/generator/mapGenerator.js';
 import { MonsterAI } from './monsterAI.js';
 
 const TICK_HZ = 20;
@@ -145,6 +146,13 @@ export class GameSession {
       this.monsters.push(secondaryMonster);
     }
 
+    // Spawn secondary non-lethal abduction monster "Kẻ Kéo Bóng" (Snatcher) across ALL levels (Màn 1–50)!
+    const snatcherSpawn = this.pickDistantMonsterSpawn([
+      this.mapData.monsterSpawn || { x: 0, z: 0 },
+    ]);
+    this.snatcher = this.createMonsterInstance('snatcher', 'snatcher', snatcherSpawn, true);
+    this.monsters.push(this.snatcher);
+
     this.tickHandle = null;
     this.gameOverTimer = null;
     this.introTimer = null;
@@ -158,6 +166,7 @@ export class GameSession {
       this.mapData,
       {
         onCatchPlayer: (playerId, monsterPos) => this.handleMonsterCatch(playerId, monsterPos),
+        onAbductPlayer: (playerId, monsterPos) => this.handleSnatcherAbduct(playerId, monsterPos),
         onStunned: (info) => this.handleMonsterStunned(info),
         onOpenDoor: (doorId) => this.handleMonsterOpenDoor(doorId),
         onAudioCue: (cue) => this.handleMonsterAudioCue(cue),
@@ -551,6 +560,125 @@ export class GameSession {
     } else {
       this.emitSystemChat(`🔦 ${mName} đã bị ánh đèn làm choáng và phải tháo chạy!`);
     }
+  }
+
+  pickSafeAbductionDestination(victim) {
+    const waypoints = Array.isArray(this.mapData.waypoints) ? this.mapData.waypoints : [];
+    const lethalMonsters = this.monsters.filter((m) => m.monsterType !== 'snatcher' && m.state !== 'hidden');
+    const teammates = [];
+    for (const p of this.players.values()) {
+      if (p.id !== victim.id && (p.state === 'alive' || p.state === 'hiding')) {
+        teammates.push(p);
+      }
+    }
+
+    const staticColliders = [
+      ...(this.mapData.walls || []),
+      ...((this.mapData.props || []).map((pr) => pr?.collider).filter(Boolean)),
+    ];
+
+    let bestDest = null;
+    let bestScore = -Infinity;
+
+    for (const wp of waypoints) {
+      if (!wp || !Number.isFinite(wp.x) || !Number.isFinite(wp.z)) continue;
+      // Validate waypoint stays cleanly inside walkable area (not colliding into walls)
+      const resolved = resolveCircleWallCollision(wp.x, wp.z, PLAYER_RADIUS + 0.14, staticColliders);
+      const wallShift = distXZ(wp.x, wp.z, resolved.x, resolved.z);
+      if (wallShift > 0.35) continue;
+
+      const distFromOld = distXZ(resolved.x, resolved.z, victim.x, victim.z);
+
+      let minLethalDist = Infinity;
+      for (const lm of lethalMonsters) {
+        const d = distXZ(resolved.x, resolved.z, lm.x, lm.z);
+        if (d < minLethalDist) minLethalDist = d;
+      }
+
+      let minMateDist = Infinity;
+      for (const mate of teammates) {
+        const d = distXZ(resolved.x, resolved.z, mate.x, mate.z);
+        if (d < minMateDist) minMateDist = d;
+      }
+
+      // Strongly avoid dropping player anywhere near a lethal monster (< 12m)!
+      let score = 0;
+      if (minLethalDist < 8.0) score -= 500;
+      else if (minLethalDist < 12.0) score -= 180;
+      else score += Math.min(26, minLethalDist) * 2.2;
+
+      // Prefer far from previous position & away from teammates to create tension
+      score += Math.min(28, distFromOld) * 1.8;
+      if (Number.isFinite(minMateDist)) {
+        score += Math.min(24, minMateDist) * 1.25;
+      }
+      // Small randomness so abduction destinations feel unpredictable
+      score += Math.random() * 8.0;
+
+      if (score > bestScore) {
+        bestScore = score;
+        bestDest = { x: resolved.x, y: 0, z: resolved.z };
+      }
+    }
+
+    if (!bestDest) {
+      const sp = this.mapData.spawnPoints?.[0] || { x: victim.x, y: 0, z: victim.z };
+      bestDest = { x: sp.x, y: 0, z: sp.z };
+    }
+
+    return {
+      x: Number(bestDest.x.toFixed(3)),
+      y: 0,
+      z: Number(bestDest.z.toFixed(3)),
+      yaw: Number((Math.random() * Math.PI * 2 - Math.PI).toFixed(3)),
+    };
+  }
+
+  handleSnatcherAbduct(playerId, monsterPos) {
+    if (this.phase !== 'playing') return;
+    const player = this.players.get(playerId);
+    if (!player || player.state !== 'alive') return;
+    if (player.invulnerableUntil && player.invulnerableUntil > Date.now()) return;
+
+    const dest = this.pickSafeAbductionDestination(player);
+
+    // Non-lethal: NEVER damages, NEVER downs, NEVER reduces revivesUsed!
+    player.x = dest.x;
+    player.y = 0;
+    player.z = dest.z;
+    player.yaw = dest.yaw;
+    player.revivingTargetId = null;
+    // Protect briefly during 1.2s jumpscare + 0.5s fade + 2.8s daze recovery
+    player.invulnerableUntil = Date.now() + 4500;
+
+    // Emit purple smoke vanish cue at abduction point
+    this.handleMonsterAudioCue({
+      kind: 'snatcher_vanish',
+      x: monsterPos?.x ?? dest.x,
+      y: 1.2,
+      z: monsterPos?.z ?? dest.z,
+    });
+
+    // Notify room immediately so abducted player runs jumpscare -> fade -> teleport -> daze & teammates see synced pos
+    this.io.to(this.room.code).emit(SOCKET_EVENTS.PLAYER_ABDUCTED, {
+      playerId: player.id,
+      playerName: player.name,
+      monsterId: 'snatcher',
+      monsterPos,
+      teleportPos: dest,
+      jumpscareMs: 1200,
+      fadeMs: 500,
+      dazeMs: 2000,
+    });
+
+    this.io.to(this.room.code).emit(SOCKET_EVENTS.PLAYERS_SNAPSHOT, {
+      t: Date.now(),
+      players: this.getPlayersSnapshot(),
+    });
+
+    this.emitSystemChat(
+      `🟣 ${player.name} vừa bị Kẻ Kéo Bóng kéo vào màn sương! Hãy dùng phím G (Ping) để tìm lại nhau!`
+    );
   }
 
   handleMonsterCatch(playerId, monsterPos) {

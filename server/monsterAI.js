@@ -10,6 +10,8 @@ const JUMPSCARE_LOCK_SEC = 0.95;
 const CATCH_COOLDOWN_SEC = 4.5;
 const INITIAL_GRACE_SEC = 5.5;
 const FLASHLIGHT_HIT_TIMEOUT_MS = 260;
+const SNATCHER_COOLDOWN_SEC = 50.0;
+const SNATCHER_TOUCH_DIST = 1.38;
 
 const MIMIC_LURE_PHRASES = [
   'Ở đây này...',
@@ -176,6 +178,24 @@ export class MonsterAI {
     this.blinkCooldown = 5.5 + Math.random() * 2.0;
     this.blinkTimer = 0;
     this.blinkAlpha = 1.0;
+
+    // Secondary Abduction Monster: "Kẻ Kéo Bóng" (snatcher) — non-lethal, 50s cooldown after abducting
+    this.snatcherCooldown = 0;
+    if (this.monsterType === 'snatcher') {
+      this.patrolSpeed *= 0.96;
+      this.chaseSpeed *= 0.92;
+      const initDelay =
+        Number.isFinite(options.initialCooldownSec)
+          ? options.initialCooldownSec
+          : 10 + Math.random() * 8;
+      if (initDelay > 0) {
+        this.state = 'hidden';
+        this.snatcherCooldown = initDelay;
+      } else {
+        this.state = 'patrol';
+      }
+      this.graceTimer = 0;
+    }
   }
 
   enableDoomsdayBoost() {
@@ -515,8 +535,8 @@ export class MonsterAI {
   }
 
   registerFlashlightHit(player, intensity = 1.0, doorsMap = null, nowMs = Date.now()) {
-    // Chapter 2: Kẻ Mù Băng Gạc is completely blind and 100% immune to flashlight stun!
-    if (this.monsterType === 'blind_bandaged') return false;
+    // Chapter 2 (blind_bandaged) & Secondary (snatcher) are not stunned by flashlight
+    if (this.monsterType === 'blind_bandaged' || this.monsterType === 'snatcher') return false;
 
     if (this.state === 'stunned' || this.state === 'retreat' || this.state === 'jumpscare') return false;
     if (!player || player.state !== 'alive' || !player.flashlightOn) return false;
@@ -1034,10 +1054,114 @@ export class MonsterAI {
     });
   }
 
+  updateSnatcher(dt, players, doorsMap, nowMs) {
+    // 50s hidden cooldown after vanishing
+    if (this.state === 'hidden') {
+      this.speed = 0;
+      this.snatcherCooldown -= dt;
+      if (this.snatcherCooldown <= 0) {
+        // Re-emerge at a distant valid walkable waypoint away from players
+        this.pickRetreatWaypoint(players, 14);
+        const targetIdx = this.path.length > 0 ? this.path[this.path.length - 1] : this.findNearestWaypointIndex(this.x, this.z);
+        const wp = this.waypoints[targetIdx];
+        if (wp) {
+          this.x = wp.x;
+          this.z = wp.z;
+        }
+        this.state = 'patrol';
+        this.path = [];
+        this.pathCursor = 0;
+        this.pickPatrolWaypoint(players);
+      }
+      return;
+    }
+
+    // Brief dissolve animation into purple smoke right after abducting a player
+    if (this.state === 'vanish') {
+      this.speed = 0;
+      this.stateTimer -= dt;
+      if (this.stateTimer <= 0) {
+        this.state = 'hidden';
+        this.snatcherCooldown = SNATCHER_COOLDOWN_SEC;
+        this.targetPlayerId = null;
+        this.path = [];
+        this.pathCursor = 0;
+      }
+      return;
+    }
+
+    // Find nearest exposed alive player (never targets downed, dead, hiding, or invulnerable players)
+    let bestPlayer = null;
+    let bestDist = Infinity;
+    for (const p of players.values()) {
+      if (!p || p.state !== 'alive') continue;
+      if (p.invulnerableUntil && p.invulnerableUntil > nowMs) continue;
+      const d = dist2D(this.x, this.z, p.x, p.z);
+      if (d < bestDist) {
+        bestDist = d;
+        bestPlayer = p;
+      }
+    }
+
+    if (!bestPlayer) {
+      this.state = 'patrol';
+      if (this.path.length === 0 || this.pathCursor >= this.path.length) {
+        this.pickPatrolWaypoint(players);
+      }
+      this.followPath(this.patrolSpeed, dt, doorsMap);
+      return;
+    }
+
+    // Touch player -> non-lethal Abduction Jumpscare + Teleport + 50s vanish cooldown!
+    if (bestDist <= SNATCHER_TOUCH_DIST) {
+      this.state = 'vanish';
+      this.stateTimer = 0.65;
+      this.speed = 0;
+      this.yaw = Math.atan2(bestPlayer.x - this.x, bestPlayer.z - this.z);
+      this.targetPlayerId = null;
+      if (typeof this.callbacks.onAbductPlayer === 'function') {
+        this.callbacks.onAbductPlayer(bestPlayer.id, {
+          monsterId: this.id,
+          monsterType: 'snatcher',
+          x: this.x,
+          y: this.y,
+          z: this.z,
+        });
+      }
+      return;
+    }
+
+    // Quietly stalk toward player (switches to chase posture when within 18m)
+    this.targetPlayerId = bestPlayer.id;
+    this.state = bestDist <= 18.0 ? 'chase' : 'patrol';
+    const moveSpeed = this.state === 'chase' ? this.chaseSpeed : this.patrolSpeed * 1.1;
+
+    if (this.repathTimer <= 0 || this.pathCursor >= this.path.length) {
+      this.setPathToPoint(bestPlayer.x, bestPlayer.z);
+      this.repathTimer = 0.75;
+    }
+    const canSee = bestDist < 12 && this.hasLineOfSight(this.x, this.z, bestPlayer.x, bestPlayer.z, doorsMap);
+    if (canSee) {
+      this.moveTowards(bestPlayer.x, bestPlayer.z, moveSpeed, dt, doorsMap);
+    } else {
+      const done = this.followPath(moveSpeed, dt, doorsMap);
+      if (done) {
+        this.moveTowards(bestPlayer.x, bestPlayer.z, moveSpeed, dt, doorsMap);
+      }
+    }
+    this.checkStuck(dt, players);
+  }
+
   update(dt, players, doorsMap, nowMs = Date.now()) {
     if (this.graceTimer > 0) this.graceTimer = Math.max(0, this.graceTimer - dt);
     if (this.catchCooldown > 0) this.catchCooldown = Math.max(0, this.catchCooldown - dt);
     if (this.repathTimer > 0) this.repathTimer = Math.max(0, this.repathTimer - dt);
+
+    // Secondary Abduction Monster: "Kẻ Kéo Bóng" (non-lethal)
+    if (this.monsterType === 'snatcher') {
+      this.updateSnatcher(dt, players, doorsMap, nowMs);
+      return;
+    }
     if ((this.isClimax || this.doomsdayBoost) && this.climaxHuntTimer > 0) {
       this.climaxHuntTimer = Math.max(0, this.climaxHuntTimer - dt);
     }
@@ -1340,6 +1464,7 @@ export class MonsterAI {
       isolatedRage: Boolean(this.isolatedRage),
       blinking: this.blinkTimer > 0,
       blinkAlpha: Number(this.blinkAlpha.toFixed(3)),
+      hidden: this.state === 'hidden',
     };
   }
 }

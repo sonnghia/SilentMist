@@ -147,6 +147,7 @@ export class GameEngine {
     this.flashlightHitTimer = 0;
     this.jumpscareTimer = 0;
     this.jumpscareAfterState = 'downed';
+    this.abductState = null; // { phase: 'jumpscare'|'fade'|'daze', timer, teleportPos, monsterId, monsterPos }
 
     // Reusable math helpers
     this._camDir = new THREE.Vector3();
@@ -265,7 +266,9 @@ export class GameEngine {
 
     this.jumpscareTimer = 0;
     this.jumpscareMonsterId = null;
+    this.abductState = null;
     this.hudUI.setJumpscareActive(false);
+    this.hudUI.setAbductionVisual('none');
     this.hudUI.setLockerMode(false);
     this.hudUI.updateThreatIndicators([], true);
     this.hudUI.setPlayerStateBanner('alive');
@@ -639,6 +642,102 @@ export class GameEngine {
     }
   }
 
+  /**
+   * Triggers Kẻ Kéo Bóng (Snatcher) non-lethal abduction sequence:
+   * 1.2s purple-strobe jumpscare + violent shake -> 0.5s dark fade & safe teleport -> 2.0s daze vignette!
+   */
+  triggerLocalAbduction(monsterPos, teleportPos, monsterId = 'snatcher') {
+    if (this.jumpscareTimer > 0) return; // Don't override lethal jumpscare
+    this.abductState = {
+      phase: 'jumpscare',
+      timer: 1.2,
+      teleportPos: teleportPos || { x: this.controller.position.x, y: 0, z: this.controller.position.z, yaw: this.controller.yaw },
+      monsterId: monsterId || 'snatcher',
+      monsterPos: monsterPos || null,
+    };
+    this.hudUI.setAbductionVisual('jumpscare');
+    if (this.audio && typeof this.audio.playSnatcherAbduct === 'function') {
+      this.audio.playSnatcherAbduct();
+    }
+    const entry = this.monsterModels.get(monsterId || 'snatcher');
+    if (entry && monsterPos) {
+      entry.pos.set(monsterPos.x, monsterPos.y || 0, monsterPos.z);
+      entry.targetPos.copy(entry.pos);
+    }
+  }
+
+  _updateAbductionSequence(dt) {
+    const ab = this.abductState;
+    if (!ab) return;
+    ab.timer -= dt;
+
+    if (ab.phase === 'jumpscare') {
+      // Lock camera directly onto Kẻ Kéo Bóng's swirling purple vortex face + violent shake
+      const entry = this.monsterModels.get(ab.monsterId);
+      if (entry && entry.model) {
+        entry.model.group.visible = true;
+        entry.model.eyeWorldPos(this._monsterEyePos);
+      } else if (ab.monsterPos) {
+        this._monsterEyePos.set(ab.monsterPos.x, 1.78, ab.monsterPos.z);
+      } else {
+        this._monsterEyePos.set(this.controller.position.x, 1.78, this.controller.position.z - 1.2);
+      }
+
+      const dir = new THREE.Vector3().subVectors(this.camera.position, this._monsterEyePos);
+      dir.y = 0;
+      if (dir.lengthSq() < 0.001) dir.set(0, 0, 1);
+      dir.normalize();
+
+      const shake = Math.max(0.03, (ab.timer / 1.2) * 0.13);
+      this.camera.position.set(
+        this._monsterEyePos.x + dir.x * 0.88 + (Math.random() - 0.5) * shake,
+        this._monsterEyePos.y - 0.05 + (Math.random() - 0.5) * shake,
+        this._monsterEyePos.z + dir.z * 0.88 + (Math.random() - 0.5) * shake
+      );
+      this.camera.lookAt(
+        this._monsterEyePos.x + (Math.random() - 0.5) * shake * 0.6,
+        this._monsterEyePos.y + (Math.random() - 0.5) * shake * 0.6,
+        this._monsterEyePos.z + (Math.random() - 0.5) * shake * 0.6
+      );
+
+      if (ab.timer <= 0) {
+        ab.phase = 'fade';
+        ab.timer = 0.5;
+        this.hudUI.setAbductionVisual('fade');
+        // Teleport local player safely to server-validated walkable destination!
+        const tp = ab.teleportPos;
+        if (tp && Number.isFinite(tp.x) && Number.isFinite(tp.z)) {
+          this.controller.position.set(tp.x, 0, tp.z);
+          if (Number.isFinite(tp.yaw)) this.controller.yaw = tp.yaw;
+          this.controller.pitch = 0;
+          if (this.cb.onSendPlayerUpdate) {
+            this.cb.onSendPlayerUpdate(this.controller.getNetworkSnapshot());
+          }
+        }
+      }
+      return;
+    }
+
+    if (ab.phase === 'fade') {
+      if (ab.timer <= 0) {
+        ab.phase = 'daze';
+        ab.timer = 2.0;
+        this.hudUI.setAbductionVisual('daze', 1.0);
+        this.hudUI.showToast('Bạn vừa bị Kẻ Kéo Bóng kéo đi nơi khác!', 'warn');
+      }
+      return;
+    }
+
+    if (ab.phase === 'daze') {
+      const ratio = Math.max(0, Math.min(1, ab.timer / 2.0));
+      this.hudUI.setAbductionVisual('daze', ratio);
+      if (ab.timer <= 0) {
+        this.hudUI.setAbductionVisual('none');
+        this.abductState = null;
+      }
+    }
+  }
+
   _buildActiveColliders() {
     const colliders = [];
     if (this.mapData?.walls) {
@@ -836,7 +935,8 @@ export class GameEngine {
       (p) => p.id !== this.myId && p.state === 'downed'
     );
 
-    const jumpscareActive = this.jumpscareTimer > 0;
+    const abductCameraLocked = Boolean(this.abductState && (this.abductState.phase === 'jumpscare' || this.abductState.phase === 'fade'));
+    const jumpscareActive = this.jumpscareTimer > 0 || abductCameraLocked;
 
     // 1. Update local PlayerController
     const ctrlInfo = this.controller.update(dt, {
@@ -889,7 +989,10 @@ export class GameEngine {
 
     for (const entry of this.monsterModels.values()) {
       const mData = entry.data || {};
-      const isJumpscareTarget = jumpscareActive && entry.id === this.jumpscareMonsterId;
+      const isSnatcher = entry.monsterType === 'snatcher';
+      const isHiddenSnatcher = isSnatcher && (Boolean(mData.hidden) || mData.state === 'hidden');
+      const isAbductTarget = Boolean(this.abductState && this.abductState.phase === 'jumpscare' && entry.id === this.abductState.monsterId);
+      const isJumpscareTarget = (this.jumpscareTimer > 0 && entry.id === this.jumpscareMonsterId) || isAbductTarget;
 
       if (!isJumpscareTarget) {
         entry.pos.lerp(entry.targetPos, 1 - Math.exp(-10 * dt));
@@ -910,11 +1013,16 @@ export class GameEngine {
         isolatedRage: Boolean(mData.isolatedRage),
         blinking: Boolean(mData.blinking),
         blinkAlpha: mData.blinkAlpha ?? (mData.blinking ? 0.15 : 1.0),
+        hidden: isHiddenSnatcher && !isAbductTarget,
       });
 
+      if (isHiddenSnatcher) continue;
+
       const dist = this.camera.position.distanceTo(entry.pos);
-      if (dist < nearestMonsterDist) nearestMonsterDist = dist;
-      if (mData.state === 'chase' && dist < 24) anyMonsterChasing = true;
+      if (!isSnatcher) {
+        if (dist < nearestMonsterDist) nearestMonsterDist = dist;
+        if (mData.state === 'chase' && dist < 24) anyMonsterChasing = true;
+      }
 
       // Chapter 4 Bóng Đêm Hầm Mỏ suppresses lights within 8.5m
       if (entry.monsterType === 'mine_stalker') {
@@ -927,9 +1035,9 @@ export class GameEngine {
         if (factor > mistInterference) mistInterference = factor;
       }
 
-      // Spatial heavy monster footsteps (skip for floating mist_entity)
+      // Spatial heavy monster footsteps (skip for floating mist_entity & silent snatcher)
       const mSpeed = mData.speed || 0;
-      if (!jumpscareActive && mSpeed > 0.3 && mData.state !== 'stunned' && entry.monsterType !== 'mist_entity') {
+      if (!jumpscareActive && mSpeed > 0.3 && mData.state !== 'stunned' && entry.monsterType !== 'mist_entity' && !isSnatcher) {
         const interval = Math.max(0.28, 0.92 / Math.max(1.2, mSpeed * 0.65));
         entry.stepTimer += dt;
         if (entry.stepTimer >= interval) {
@@ -940,9 +1048,9 @@ export class GameEngine {
         }
       }
 
-      // Eerie monster growls when close or chasing
+      // Eerie monster growls when close or chasing (Snatcher stays eerily quiet)
       entry.growlTimer -= dt;
-      if (!jumpscareActive && entry.growlTimer <= 0 && dist < 24) {
+      if (!jumpscareActive && !isSnatcher && entry.growlTimer <= 0 && dist < 24) {
         const chasing = mData.state === 'chase';
         entry.growlTimer = chasing ? (2.2 + Math.random() * 2.2) : (5.0 + Math.random() * 5.0);
         if (this.audio) {
@@ -951,9 +1059,11 @@ export class GameEngine {
       }
     }
 
-    // 4. Handle Jumpscare Camera Lock + Violent Shake OR Spectator Camera
-    if (jumpscareActive) {
+    // 4. Handle Lethal Jumpscare, Snatcher Abduction Sequence, OR Spectator Camera
+    if (this.jumpscareTimer > 0) {
       this._updateJumpscareCamera(dt);
+    } else if (this.abductState) {
+      this._updateAbductionSequence(dt);
     } else if (this.controller.playerState === 'dead') {
       this._updateSpectatorCamera(dt);
     }
@@ -977,6 +1087,8 @@ export class GameEngine {
     const rightZ = fwdX;
     for (const entry of this.monsterModels.values()) {
       const mData = entry.data || {};
+      const isSnatcher = entry.monsterType === 'snatcher';
+      if (Boolean(mData.hidden) || mData.state === 'hidden' || mData.state === 'vanish') continue;
       const dx = entry.pos.x - this.camera.position.x;
       const dz = entry.pos.z - this.camera.position.z;
       const dist = Math.hypot(dx, dz);
@@ -997,6 +1109,7 @@ export class GameEngine {
             : Math.max(0.2, prox * 0.85);
         threats.push({
           id: entry.id,
+          variant: isSnatcher ? 'snatcher' : 'lethal',
           angleDeg,
           dist,
           intensity,
@@ -1175,8 +1288,8 @@ export class GameEngine {
     let bestDist = Infinity;
 
     for (const entry of this.monsterModels.values()) {
-      // Chapter 2 Kẻ Mù Băng Gạc is blind & immune to flashlight stun
-      if (entry.monsterType === 'blind_bandaged') continue;
+      // Chapter 2 Kẻ Mù Băng Gạc & Kẻ Kéo Bóng (Snatcher) are immune to flashlight stun
+      if (entry.monsterType === 'blind_bandaged' || entry.monsterType === 'snatcher') continue;
       const st = entry.data?.state;
       if (st === 'stunned' || st === 'retreat' || st === 'jumpscare') continue;
 

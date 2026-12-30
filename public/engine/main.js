@@ -843,6 +843,11 @@ class SilentMistApp {
         if (typeof this.audio.playGeneratorStart === 'function') {
           this.audio.playGeneratorStart(pos);
         }
+      } else if (cue.kind === 'snatcher_vanish') {
+        if (typeof this.audio.playSnatcherVanish === 'function') {
+          this.audio.playSnatcherVanish(pos);
+        }
+        this.engine.spawnBlinkSmokeBurst(pos);
       }
     });
 
@@ -896,6 +901,18 @@ class SilentMistApp {
           }
         },
       });
+    });
+
+    this.net.on(SOCKET_EVENTS.PLAYER_ABDUCTED, (data) => {
+      if (this.screen !== 'playing') return;
+      if (data?.playerId === this.net.id) {
+        this.puzzleModals.closeAll(false);
+        this.chatAndPing.closeChat(false);
+        this.hudUI.hidePauseMenu();
+        this.engine.triggerLocalAbduction(data.monsterPos, data.teleportPos, data.monsterId);
+      } else if (data?.playerName) {
+        this.hudUI.showToast(`🟣 ${data.playerName} vừa bị Kẻ Kéo Bóng kéo đi nơi khác!`, 'warn');
+      }
     });
 
     this.net.on(SOCKET_EVENTS.PLAYER_DOWNED, (data) => {
