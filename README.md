@@ -46,9 +46,9 @@ SilentMist/
 | `W A S D` | Di chuyển |
 | Chuột | Xoay góc nhìn (nhấp vào màn hình để khóa chuột) |
 | `Shift` | Chạy nhanh (tốn Thể lực; cạn kiệt sẽ thở dốc gây tiếng ồn) |
-| `F` | Bật / Tắt đèn pin (chiếu thẳng mặt quái 1.5 giây để làm nó khựng lại và lùi đi) |
+| `F` | Bật / Tắt đèn pin (chiếu thẳng mặt quái 0.8 giây để làm nó khựng lại và lùi đi) |
 | `E` | Tương tác (mở cửa, nhặt đồ, giải câu đố, đọc ghi chú, trốn/ra khỏi tủ sắt) |
-| Nhấn giữ `E` (3 giây) | Cứu đồng đội đang gục (tối đa 2 lần/người/màn) |
+| Nhấn giữ `E` (2 giây) | Cứu đồng đội đang gục (tối đa 2 lần/người/màn, kèm 3 giây miễn sát thương sau khi hồi sinh) |
 | `G` | Ping vị trí 3D cho đồng đội kèm âm thanh báo |
 | `1` / `2` | Dùng **Pin Dự Phòng** / **Nước Tăng Lực** |
 | `Enter` | Mở ô Chat chữ |

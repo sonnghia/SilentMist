@@ -723,5 +723,21 @@ export function generatePuzzlesForMap(rng, levelConfig, rooms) {
     });
   }
 
+  // 11. SPARE BATTERIES SCATTERED ACROSS MAP (easier lighting exploration!)
+  const batteryCount = levelConfig.batteryCount || 4;
+  const batteryRooms = rng.shuffle(allSearchRooms);
+  for (let i = 0; i < batteryCount; i++) {
+    const bRoom = batteryRooms[i % batteryRooms.length];
+    collectibles.push({
+      id: `item-battery-${levelConfig.level}-${i + 1}`,
+      kind: 'battery',
+      label: 'Pin Dự Phòng',
+      position: claimFloorSpot(bRoom, 0.95, 0.42),
+      roomId: bRoom.id,
+      roomName: bRoom.name,
+      picked: false,
+    });
+  }
+
   return { puzzles, collectibles, clues };
 }

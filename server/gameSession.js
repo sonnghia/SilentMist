@@ -6,6 +6,7 @@ import {
   PLAYER_EYE_HEIGHT,
   PUZZLE_TYPES,
   REVIVE_DURATION_SEC,
+  REVIVE_INVULN_SEC,
   SHOP_ITEMS,
   SOCKET_EVENTS,
   getStaminaStats,
@@ -97,6 +98,7 @@ export class GameSession {
         speedBoostUntil: 0,
         state: 'alive', // 'alive' | 'downed' | 'dead' | 'hiding'
         revivesUsed: 0,
+        invulnerableUntil: 0,
         hidingLockerId: null,
         reviveElapsed: 0,
         reviveProgress: 0,
@@ -313,6 +315,7 @@ export class GameSession {
         exhausted: p.exhausted,
         speedBoostActive: p.speedBoostUntil > now,
         state: p.state,
+        invulnerable: Boolean(p.invulnerableUntil && p.invulnerableUntil > now),
         revivesUsed: p.revivesUsed,
         maxRevives: MAX_REVIVES_PER_LEVEL,
         hidingLockerId: p.hidingLockerId,
@@ -443,8 +446,9 @@ export class GameSession {
     target.revivesUsed += 1;
     target.reviveElapsed = 0;
     target.reviveProgress = 0;
-    target.stamina = Math.max(target.stamina, target.maxStamina * 0.65);
+    target.stamina = Math.max(target.stamina, target.maxStamina * 0.85);
     target.exhausted = false;
+    target.invulnerableUntil = Date.now() + REVIVE_INVULN_SEC * 1000;
 
     for (const p of this.players.values()) {
       if (p.revivingTargetId === target.id) {
@@ -459,10 +463,11 @@ export class GameSession {
       byPlayerId: primaryHelper.id,
       revivesUsed: target.revivesUsed,
       revivesLeft,
+      invulnerableSec: REVIVE_INVULN_SEC,
     });
 
     this.emitSystemChat(
-      `💚 ${primaryHelper.name} đã cứu sống ${target.name}! (Lượt hồi sinh còn lại: ${revivesLeft}/${MAX_REVIVES_PER_LEVEL})`
+      `💚 ${primaryHelper.name} đã cứu sống ${target.name} (+${REVIVE_INVULN_SEC}s miễn sát thương)! Lượt hồi sinh còn lại: ${revivesLeft}/${MAX_REVIVES_PER_LEVEL}`
     );
   }
 
@@ -512,6 +517,7 @@ export class GameSession {
     if (this.phase !== 'playing') return;
     const player = this.players.get(playerId);
     if (!player || player.state === 'dead' || player.state === 'downed') return;
+    if (player.invulnerableUntil && player.invulnerableUntil > Date.now()) return;
 
     // If yanked out of a compromised locker, release locker
     if (player.state === 'hiding' && player.hidingLockerId) {
@@ -566,7 +572,7 @@ export class GameSession {
       });
       if (this.players.size > 1) {
         this.emitSystemChat(
-          `🩸 ${player.name} đã bị ${this.config.chapterInfo.monsterName} hạ gục! Đồng đội hãy lại gần giữ phím E trong 3 giây để cứu!`
+          `🩸 ${player.name} đã bị ${this.config.chapterInfo.monsterName} hạ gục! Đồng đội hãy lại gần giữ phím E trong 2 giây để cứu!`
         );
       } else {
         this.emitSystemChat(`🩸 ${player.name} đã bị ${this.config.chapterInfo.monsterName} bắt được!`);
@@ -825,6 +831,18 @@ export class GameSession {
         this.syncPlayerToMember(player);
         this.room.recordStat(player.id, 'coinsCollected', value);
         message = `+${value} Xu Sinh Tồn`;
+        break;
+      }
+      case 'battery': {
+        const maxCarry = SHOP_ITEMS.battery?.maxCarry || 5;
+        if ((player.inventory.batteries || 0) < maxCarry) {
+          player.inventory.batteries = (player.inventory.batteries || 0) + 1;
+          this.syncPlayerToMember(player);
+          message = 'Đã nhặt +1 Pin Dự Phòng (Nhấn phím 1 để dùng)';
+        } else {
+          player.battery = Math.min(100, (player.battery || 0) + 45);
+          message = 'Túi pin đã đầy — Sạc trực tiếp +45% pin đèn pin!';
+        }
         break;
       }
       case 'fuse': {

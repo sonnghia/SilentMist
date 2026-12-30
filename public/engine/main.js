@@ -344,8 +344,13 @@ class SilentMistApp {
         if (res.kind === 'note' && res.noteData) {
           this.engine.setInputBlocked(true);
           this.puzzleModals.openNote(res.noteData);
-        } else if (res.message) {
-          this.hudUI.showToast(res.message);
+        } else {
+          if (res.kind === 'battery' && res.message && res.message.includes('+45%')) {
+            this.engine.controller.battery = Math.min(100, this.engine.controller.battery + 45);
+          }
+          if (res.message) {
+            this.hudUI.showToast(res.message);
+          }
         }
       }
     } else if (target.kind === 'puzzle') {
@@ -827,7 +832,7 @@ class SilentMistApp {
         this.engine.triggerLocalJumpscare('downed', data.monsterPos, data.monsterId);
       } else {
         const victim = this.latestPlayers.find((p) => p.id === data?.playerId);
-        this.hudUI.showToast(`Đồng đội ${victim?.name || ''} đã bị hạ gục! Hãy đến giữ [E] 3 giây để cứu!`, 'danger');
+        this.hudUI.showToast(`Đồng đội ${victim?.name || ''} đã bị hạ gục! Hãy đến giữ [E] 2 giây để cứu!`, 'danger');
       }
     });
 
@@ -849,7 +854,8 @@ class SilentMistApp {
       if (data?.playerId === this.net.id) {
         this.engine.controller.setPlayerState('alive');
         this.hudUI.setPlayerStateBanner('alive');
-        this.hudUI.showToast('Bạn đã được đồng đội hồi sinh! Hãy cẩn thận!', 'info');
+        const invSec = data?.invulnerableSec || 3;
+        this.hudUI.showToast(`🛡️ Bạn đã được hồi sinh! Miễn sát thương trong ${invSec} giây — hãy chạy thoát ngay!`, 'info');
       }
     });
 

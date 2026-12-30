@@ -624,7 +624,7 @@ export class HudUI {
 
   setPlayerStateBanner(state, spectatingName = '') {
     if (state === 'downed') {
-      this.els.stateBanner.textContent = 'BẠN ĐÃ BỊ HẠ GỤC! Đang chờ đồng đội đến giữ [E] 3 giây để hồi sinh...';
+      this.els.stateBanner.textContent = 'BẠN ĐÃ BỊ HẠ GỤC! Đang chờ đồng đội đến giữ [E] 2 giây để hồi sinh...';
       this.els.stateBanner.classList.remove('hidden');
     } else if (state === 'dead') {
       const namePart = spectatingName ? ` — Đang quan sát: ${spectatingName} (Nhấn Space để đổi người)` : ' — Đang quan sát trận đấu';

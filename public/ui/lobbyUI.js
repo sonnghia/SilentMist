@@ -168,14 +168,14 @@ export class LobbyUI {
                 <div class="ctrl-item"><span class="kbd">Shift</span> <span>Chạy nhanh (hao thể lực)</span></div>
                 <div class="ctrl-item"><span class="kbd">F</span> <span>Bật / Tắt đèn pin</span></div>
                 <div class="ctrl-item"><span class="kbd">E</span> <span>Tương tác / Trốn tủ sắt</span></div>
-                <div class="ctrl-item"><span class="kbd">Giữ E</span> <span>Cứu đồng đội gục (3 giây)</span></div>
+                <div class="ctrl-item"><span class="kbd">Giữ E</span> <span>Cứu đồng đội gục (2 giây)</span></div>
                 <div class="ctrl-item"><span class="kbd">G</span> <span>Đặt Ping 3D đánh dấu vị trí</span></div>
                 <div class="ctrl-item"><span class="kbd">1 / 2</span> <span>Dùng Pin / Nước tăng lực</span></div>
                 <div class="ctrl-item"><span class="kbd">Tab / J</span> <span>Mở Nhật Ký &amp; Manh Mối</span></div>
                 <div class="ctrl-item"><span class="kbd">Enter</span> <span>Mở khung Chat đồng đội</span></div>
               </div>
               <p style="font-size:12px;color:#a4b7c9;margin-top:12px;line-height:1.45;border-top:1px solid var(--border-subtle);padding-top:10px;">
-                <strong style="color:var(--accent-mist);">Mẹo sinh tồn:</strong> Chiếu thẳng đèn pin vào mặt <strong>Bóng Đen</strong> trong 1,5 giây để làm choáng và buộc nó rút lui (hao pin nhanh hơn). Khi nghe tiếng bước chân nặng nề, hãy tắt đèn và trốn vào tủ sắt!
+                <strong style="color:var(--accent-mist);">Mẹo sinh tồn:</strong> Chiếu thẳng đèn pin vào mặt <strong>Bóng Đen</strong> trong 0,8 giây để làm choáng và buộc nó rút lui. Sau khi được cứu bạn có 3 giây miễn sát thương để chạy thoát!
               </p>
             </section>
           </div>

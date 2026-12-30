@@ -775,7 +775,7 @@ function buildBlackboardTexture() {
   ctx.fillText('ĐỪNG TẮT ĐÈN...', 38, 86);
   ctx.font = '20px serif';
   ctx.fillStyle = 'rgba(215, 225, 220, 0.44)';
-  ctx.fillText('Chiếu thẳng vào mặt nó 1,5 giây!', 48, 138);
+  ctx.fillText('Chiếu thẳng vào mặt nó 0,8 giây!', 48, 138);
   ctx.fillText('Nam -> Hầm kỹ thuật', 230, 198);
 
   return finishTexture(canvas, 1, 1, true);

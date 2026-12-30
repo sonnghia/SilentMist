@@ -1410,6 +1410,7 @@ export function buildMap3D(scene, mapData) {
   // 8. WALL CLUES (Keypad notes, UV Symbols, Whiteboard Color Diagrams)
   // =========================================================================
   const uvClueMeshes = [];
+  const proximityHighlightItems = [];
 
   for (const clue of mapData.clues) {
     const yaw = Math.atan2(clue.wallNormal.x, clue.wallNormal.z);
@@ -1504,6 +1505,35 @@ export function buildMap3D(scene, mapData) {
       paper.rotation.z = ((clue.digitIndex || 0) % 2 === 0 ? 1 : -1) * 0.05;
       group.add(paper);
 
+      // Subtle proximity highlight halo behind keypad code paper when player walks near
+      const paperGlowMat = trackMat(
+        new THREE.MeshBasicMaterial({
+          color: 0xffdf7a,
+          transparent: true,
+          opacity: 0.0,
+          blending: THREE.AdditiveBlending,
+          depthWrite: false,
+        })
+      );
+      const paperGlow = new THREE.Mesh(trackGeo(new THREE.PlaneGeometry(0.54, 0.44)), paperGlowMat);
+      paperGlow.position.set(
+        clue.position.x + clue.wallNormal.x * 0.018,
+        clue.position.y,
+        clue.position.z + clue.wallNormal.z * 0.018
+      );
+      paperGlow.rotation.y = yaw;
+      paperGlow.rotation.z = paper.rotation.z;
+      group.add(paperGlow);
+      proximityHighlightItems.push({
+        pos: paper.position,
+        glowMat: paperGlowMat,
+        itemMat: paperMat,
+        baseEmissive: 0.18,
+        maxEmissive: 0.72,
+        maxGlowOpacity: 0.34,
+        holder: paper,
+      });
+
       interactables.push({
         id: clue.id,
         kind: 'clue',
@@ -1557,6 +1587,17 @@ export function buildMap3D(scene, mapData) {
       side: THREE.DoubleSide,
     })
   );
+  const batteryBodyMat = trackMat(
+    new THREE.MeshStandardMaterial({
+      color: 0x1e8f5a,
+      emissive: 0x22cc77,
+      emissiveIntensity: 0.55,
+      roughness: 0.32,
+      metalness: 0.4,
+    })
+  );
+  const highlightHaloGeo = trackGeo(new THREE.RingGeometry(0.18, 0.27, 24));
+  const highlightOrbGeo = trackGeo(new THREE.SphereGeometry(0.24, 14, 12));
 
   for (const item of mapData.collectibles) {
     const holder = new THREE.Group();
@@ -1623,12 +1664,79 @@ export function buildMap3D(scene, mapData) {
       holder.add(shard, haloRing);
       spinSpeed = 1.4;
       bobAmp = 0.09;
+    } else if (item.kind === 'battery') {
+      // Spare flashlight battery pack scattered across map
+      const body = new THREE.Mesh(
+        trackGeo(new THREE.CylinderGeometry(0.065, 0.065, 0.22, 16)),
+        batteryBodyMat
+      );
+      const band = new THREE.Mesh(
+        trackGeo(new THREE.CylinderGeometry(0.068, 0.068, 0.06, 16)),
+        darkMetalMat
+      );
+      band.position.y = -0.05;
+      const cap = new THREE.Mesh(
+        trackGeo(new THREE.CylinderGeometry(0.032, 0.032, 0.035, 12)),
+        brassMat
+      );
+      cap.position.y = 0.125;
+      holder.add(body, band, cap);
+      holder.rotation.z = 0.25;
+      spinSpeed = 1.7;
+      bobAmp = 0.06;
     } else if (item.kind === 'note') {
       const sheet = new THREE.Mesh(trackGeo(new THREE.PlaneGeometry(0.32, 0.42)), noteMat);
       sheet.rotation.x = -Math.PI * 0.5 + 0.15;
       holder.add(sheet);
       spinSpeed = 0.5;
       bobAmp = 0.03;
+    }
+
+    // Add subtle proximity glow highlight for puzzle items & batteries (fuse, keycard, relic, battery, note)
+    if (item.kind !== 'coin') {
+      const glowColor =
+        item.kind === 'fuse'
+          ? 0x52f2d8
+          : item.kind === 'keycard'
+            ? 0x74b9ff
+            : item.kind === 'battery'
+              ? 0x45f59b
+              : item.kind === 'relic'
+                ? new THREE.Color(item.color || '#ffd152')
+                : 0xffebb3;
+      const glowMat = trackMat(
+        new THREE.MeshBasicMaterial({
+          color: glowColor,
+          transparent: true,
+          opacity: 0.0,
+          blending: THREE.AdditiveBlending,
+          depthWrite: false,
+        })
+      );
+      const glowOrb = new THREE.Mesh(highlightOrbGeo, glowMat);
+      holder.add(glowOrb);
+
+      const ringMat = trackMat(
+        new THREE.MeshBasicMaterial({
+          color: glowColor,
+          transparent: true,
+          opacity: 0.0,
+          blending: THREE.AdditiveBlending,
+          depthWrite: false,
+          side: THREE.DoubleSide,
+        })
+      );
+      const ring = new THREE.Mesh(highlightHaloGeo, ringMat);
+      ring.rotation.x = Math.PI * 0.5;
+      holder.add(ring);
+
+      proximityHighlightItems.push({
+        pos: holder.position,
+        glowMat,
+        ringMat,
+        maxGlowOpacity: item.kind === 'note' ? 0.20 : 0.30,
+        holder,
+      });
     }
 
     holder.visible = !item.picked;
@@ -1912,11 +2020,41 @@ export function buildMap3D(scene, mapData) {
       entry.doorPivot.rotation.y = entry.angle;
     }
 
-    // 3. Spin & bob collectibles
+    // 3. Spin & bob collectibles + subtle proximity highlight for puzzle items when player stands near
+    const localPlayerPos =
+      flashlightInfo?.playerPos ||
+      flashlightInfo?.origin ||
+      worldState?.localPlayerPos ||
+      worldState?.playerPos ||
+      null;
+
     for (const cv of collectibleVisuals.values()) {
       if (!cv.holder.visible) continue;
       cv.holder.rotation.y += cv.spinSpeed * safeDt;
       cv.holder.position.y = cv.baseY + Math.sin(elapsed * 2.6 + cv.phase) * cv.bobAmp;
+    }
+
+    if (localPlayerPos && proximityHighlightItems.length > 0) {
+      const pulse = 0.85 + 0.15 * Math.sin(elapsed * 4.2);
+      for (let i = 0; i < proximityHighlightItems.length; i++) {
+        const hi = proximityHighlightItems[i];
+        if (!hi.holder || !hi.holder.visible) continue;
+        const dx = localPlayerPos.x - hi.pos.x;
+        const dz = localPlayerPos.z - hi.pos.z;
+        const dist = Math.hypot(dx, dz);
+        // Subtle glow fades in smoothly within 6.2m, strongest within 2.8m
+        const prox = Math.max(0, Math.min(1, (6.2 - dist) / 3.4));
+        const targetGlow = prox * hi.maxGlowOpacity * pulse;
+        hi.glowMat.opacity += (targetGlow - hi.glowMat.opacity) * Math.min(1, safeDt * 7);
+        if (hi.ringMat) {
+          const targetRing = prox * 0.52 * pulse;
+          hi.ringMat.opacity += (targetRing - hi.ringMat.opacity) * Math.min(1, safeDt * 7);
+        }
+        if (hi.itemMat && hi.baseEmissive !== undefined) {
+          hi.itemMat.emissiveIntensity =
+            hi.baseEmissive + prox * (hi.maxEmissive - hi.baseEmissive) * pulse;
+        }
+      }
     }
 
     // 4. Animate Steam Valves

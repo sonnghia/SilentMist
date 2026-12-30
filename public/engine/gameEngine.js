@@ -78,7 +78,7 @@ export class GameEngine {
     this.renderer.shadowMap.enabled = true;
     this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    this.renderer.toneMappingExposure = 1.08;
+    this.renderer.toneMappingExposure = 1.18;
     this.container.appendChild(this.renderer.domElement);
 
     this.scene = new THREE.Scene();
@@ -189,8 +189,8 @@ export class GameEngine {
 
     const ch = this.levelConfig.chapterInfo;
     const fogDensity = this.levelConfig.isBlackout
-      ? Math.min(0.145, (ch.fogDensity || 0.09) * 1.28)
-      : (ch.fogDensity || 0.085);
+      ? Math.min(0.102, (ch.fogDensity || 0.062) * 1.24)
+      : (ch.fogDensity || 0.060);
 
     this.baseFogColor.setHex(ch.fogColor ?? 0x05070a);
     this.baseFogDensity = fogDensity;
@@ -200,15 +200,15 @@ export class GameEngine {
     this.scene.background = this.baseFogColor.clone();
     this.scene.fog = new THREE.FogExp2(ch.fogColor ?? 0x05070a, fogDensity);
 
-    // Base horror lighting (near pitch black during blackout climax)
-    const ambInt = this.levelConfig.isBlackout ? 0.055 : (ch.ambientIntensity ?? 0.24);
-    this.ambientLight = new THREE.AmbientLight(ch.ambientColor ?? 0x101824, ambInt);
+    // Balanced ambient & hemisphere lighting so dark corners stay eerie yet readable
+    const ambInt = this.levelConfig.isBlackout ? 0.18 : (ch.ambientIntensity ?? 0.42);
+    this.ambientLight = new THREE.AmbientLight(ch.ambientColor ?? 0x162233, ambInt);
     this.scene.add(this.ambientLight);
 
     this.hemiLight = new THREE.HemisphereLight(
-      ch.ambientColor ?? 0x182436,
-      0x050608,
-      this.levelConfig.isBlackout ? 0.05 : 0.16
+      ch.ambientColor ?? 0x203048,
+      0x0d1016,
+      this.levelConfig.isBlackout ? 0.16 : 0.34
     );
     this.scene.add(this.hemiLight);
 

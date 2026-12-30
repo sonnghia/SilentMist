@@ -90,7 +90,7 @@ const CHAPTER_1_NOTES = {
       title: 'Lời Nhắn Trên Tủ Sắt Của An',
       author: 'An',
       body:
-        'Đừng tách lẻ quá xa! Nếu ai đó bị nó hạ gục, đừng hoảng loạn — chỉ cần dùng đèn pin đẩy lùi nó rồi giữ [E] bên cạnh đồng đội 3 giây là kéo dậy được. Nhưng mỗi người chỉ chịu đựng tối đa 2 lần gục trong một khu vực thôi, lần thứ 3 sẽ không còn cơ hội đâu.',
+        'Đừng tách lẻ quá xa! Nếu ai đó bị nó hạ gục, đừng hoảng loạn — chỉ cần dùng đèn pin đẩy lùi nó rồi giữ [E] bên cạnh đồng đội 2 giây là kéo dậy được (còn có 3 giây miễn sát thương để chạy thoát). Nhưng mỗi người chỉ chịu đựng tối đa 2 lần gục trong một khu vực thôi, lần thứ 3 sẽ không còn cơ hội đâu.',
     },
     {
       id: 'c1-l6-n2',
@@ -1008,6 +1008,6 @@ export function getChapterIntro(level) {
   return {
     title: `${ch.name} — Màn ${cfg.level}`,
     subtitle: stageFlavor[(cfg.stageInChapter - 1) % stageFlavor.length] || ch.subtitle,
-    objectiveSummary: `Tìm manh mối, giải đủ ${cfg.puzzleCount} cơ chế khóa để mở ${ch.exitName}. Chiếu đèn pin thẳng vào mặt ${ch.monsterName} trong 1,5 giây để làm choáng nó.`,
+    objectiveSummary: `Tìm manh mối, giải đủ ${cfg.puzzleCount} cơ chế khóa để mở ${ch.exitName}. Chiếu đèn pin thẳng vào mặt ${ch.monsterName} trong 0,8 giây để làm choáng nó.`,
   };
 }

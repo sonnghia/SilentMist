@@ -557,7 +557,7 @@ export class PlayerController {
         kind: 'revive',
         id: bestRevive.id,
         name: bestRevive.name,
-        label: `[Giữ E] Cứu ${bestRevive.name} (3 giây)`,
+        label: `[Giữ E] Cứu ${bestRevive.name} (2 giây)`,
       };
       if (this.cb.onInteractPrompt) this.cb.onInteractPrompt(this.currentTarget.label);
       return;

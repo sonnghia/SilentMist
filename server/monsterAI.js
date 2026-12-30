@@ -5,10 +5,10 @@ const MONSTER_RADIUS = 0.42;
 const CATCH_DISTANCE = 1.25;
 const LOCKER_CATCH_DISTANCE = 1.65;
 const LOCKER_WITNESS_DISTANCE = 6.0;
-const STUN_COVER_FACE_SEC = 1.4;
+const STUN_COVER_FACE_SEC = 2.0;
 const JUMPSCARE_LOCK_SEC = 0.95;
-const CATCH_COOLDOWN_SEC = 2.4;
-const INITIAL_GRACE_SEC = 4.5;
+const CATCH_COOLDOWN_SEC = 4.5;
+const INITIAL_GRACE_SEC = 5.5;
 const FLASHLIGHT_HIT_TIMEOUT_MS = 260;
 
 const MIMIC_LURE_PHRASES = [
@@ -391,26 +391,27 @@ export class MonsterAI {
   }
 
   getBlindHearingRadius(kind, fallbackRadius) {
+    // Reduced ~23% for fairer stealth experience
     switch (kind) {
       case 'run':
-        return 26;
+        return 20;
       case 'exhausted':
-        return 28;
+        return 21.5;
       case 'door':
-        return 24;
+        return 18.5;
       case 'steam_valve':
       case 'generator_start':
-        return 28;
+        return 21.5;
       case 'puzzle_noise':
       case 'puzzle_error':
       case 'relic_error':
-        return 22;
+        return 17;
       case 'locker':
-        return 14;
+        return 11;
       case 'walk':
-        return 4.5;
+        return 3.4;
       default:
-        return Math.max(16, fallbackRadius * 1.5);
+        return Math.max(12, fallbackRadius * 1.15);
     }
   }
 
@@ -457,8 +458,8 @@ export class MonsterAI {
       return;
     }
 
-    // Standard (Ch1/4/5) & Mimic (Ch3) hearing
-    const effectiveRadius = radius * (this.isClimax || this.doomsdayBoost ? 1.28 : 1.0);
+    // Standard (Ch1/4/5) & Mimic (Ch3) hearing (-22% radius)
+    const effectiveRadius = radius * 0.78 * (this.isClimax || this.doomsdayBoost ? 1.24 : 1.0);
     const d = dist2D(this.x, this.z, x, z);
     if (d > effectiveRadius) return;
 
@@ -520,7 +521,7 @@ export class MonsterAI {
     if (this.state === 'stunned' || this.state === 'retreat' || this.state === 'jumpscare') return false;
     if (!player || player.state !== 'alive' || !player.flashlightOn || player.battery <= 0) return false;
 
-    const maxRange = 20 + ((player.upgrades?.flashlightLevel || 1) - 1) * 4.5;
+    const maxRange = 26 + ((player.upgrades?.flashlightLevel || 1) - 1) * 6.3;
     const d = dist2D(this.x, this.z, player.x, player.z);
     if (d > maxRange) return false;
 
@@ -548,6 +549,7 @@ export class MonsterAI {
 
     for (const player of players.values()) {
       if (!player || player.state === 'dead' || player.state === 'downed') continue;
+      if (player.invulnerableUntil && player.invulnerableUntil > nowMs) continue;
 
       if (player.state === 'hiding') {
         const comp = this.compromisedLockers.get(player.id);
@@ -925,6 +927,7 @@ export class MonsterAI {
 
     if (this.catchCooldown <= 0 && this.graceTimer <= 0) {
       for (const p of players.values()) {
+        if (p.invulnerableUntil && p.invulnerableUntil > nowMs) continue;
         if (p.state === 'alive' && dist2D(this.x, this.z, p.x, p.z) <= CATCH_DISTANCE) {
           this.listening = false;
           this.triggerCatch(p);
@@ -1125,11 +1128,11 @@ export class MonsterAI {
       this.stateTimer -= dt;
       if (this.stateTimer <= 0) {
         this.state = 'retreat';
-        this.stateTimer = this.isClimax ? 2.4 : 3.2;
+        this.stateTimer = this.isClimax ? 4.8 : 6.2;
         this.targetPlayerId = null;
         this.soundChasePos = null;
         this.isolatedRage = false;
-        this.pickRetreatWaypoint(players, 10);
+        this.pickRetreatWaypoint(players, 14);
       }
       return;
     }
@@ -1172,8 +1175,9 @@ export class MonsterAI {
 
     if (this.state === 'chase') {
       const target = this.targetPlayerId ? players.get(this.targetPlayerId) : null;
+      const targetInvuln = Boolean(target && target.invulnerableUntil && target.invulnerableUntil > nowMs);
       const targetCompromised = target && target.state === 'hiding' && this.compromisedLockers.has(target.id);
-      const targetValid = target && (target.state === 'alive' || targetCompromised);
+      const targetValid = target && !targetInvuln && (target.state === 'alive' || targetCompromised);
 
       if (!targetValid) {
         this.targetPlayerId = null;

@@ -837,7 +837,7 @@ export function createPlayerAvatar(characterId = 'minh', playerName = '') {
   flashlightGroup.add(flashlightTipAnchor);
 
   // Remote flashlight SpotLight (no shadow map on remote players to preserve high FPS!)
-  const flSpotLight = new THREE.SpotLight(0xfff1d4, 3.2, 16, 0.48, 0.48, 1.0);
+  const flSpotLight = new THREE.SpotLight(0xfff1d4, 4.5, 22.5, 0.66, 0.48, 0.95);
   flSpotLight.castShadow = false;
   flSpotLight.position.set(0, 0, -0.14);
   const flTarget = new THREE.Object3D();
@@ -985,7 +985,7 @@ export function createPlayerAvatar(characterId = 'minh', playerName = '') {
     const power = on ? flicker * dimmedFactor : 0;
 
     flSpotLight.visible = power > 0.01;
-    flSpotLight.intensity = 3.2 * power;
+    flSpotLight.intensity = 4.5 * power;
     flBeamMesh.visible = power > 0.01;
     flBeamMat.opacity = 0.14 * power;
     flLensMat.emissiveIntensity = 0.05 + 2.1 * power;

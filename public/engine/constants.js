@@ -4,8 +4,9 @@ export const MAX_PLAYERS = 4;
 export const MAX_LEVELS = 50;
 export const LEVELS_PER_CHAPTER = 10;
 export const MAX_REVIVES_PER_LEVEL = 2;
-export const REVIVE_DURATION_SEC = 3.0;
-export const MONSTER_STUN_LOOK_SEC = 1.5;
+export const REVIVE_DURATION_SEC = 2.0;
+export const REVIVE_INVULN_SEC = 3.0;
+export const MONSTER_STUN_LOOK_SEC = 0.8;
 
 export const TILE_SIZE = 4.0; // meters per grid cell
 export const WALL_HEIGHT = 3.6;
@@ -66,9 +67,9 @@ export const CHAPTERS = [
     monsterName: 'Bóng Đen Hành Lang',
     monsterType: 'shadow',
     fogColor: 0x05070a,
-    fogDensity: 0.082,
-    ambientColor: 0x101824,
-    ambientIntensity: 0.28,
+    fogDensity: 0.057,
+    ambientColor: 0x162233,
+    ambientIntensity: 0.46,
     lightColor: 0xcfe2ff,
     wallTint: '#363b42',
     floorTint: '#25282e',
@@ -83,9 +84,9 @@ export const CHAPTERS = [
     monsterName: 'Kẻ Mù Băng Gạc',
     monsterType: 'blind_bandaged',
     fogColor: 0x040b07,
-    fogDensity: 0.098,
-    ambientColor: 0x15281a,
-    ambientIntensity: 0.21,
+    fogDensity: 0.068,
+    ambientColor: 0x1d3624,
+    ambientIntensity: 0.38,
     lightColor: 0xb8d982,
     wallTint: '#2d3d31',
     floorTint: '#1c261f',
@@ -100,9 +101,9 @@ export const CHAPTERS = [
     monsterName: 'Kẻ Giả Dạng',
     monsterType: 'mimic',
     fogColor: 0x09080b,
-    fogDensity: 0.095,
-    ambientColor: 0x221b16,
-    ambientIntensity: 0.23,
+    fogDensity: 0.066,
+    ambientColor: 0x2e251e,
+    ambientIntensity: 0.40,
     lightColor: 0xe8c48e,
     wallTint: '#40362f',
     floorTint: '#29211c',
@@ -117,9 +118,9 @@ export const CHAPTERS = [
     monsterName: 'Bóng Đêm Hầm Mỏ',
     monsterType: 'mine_stalker',
     fogColor: 0x050506,
-    fogDensity: 0.118,
-    ambientColor: 0x161414,
-    ambientIntensity: 0.15,
+    fogDensity: 0.082,
+    ambientColor: 0x211e1d,
+    ambientIntensity: 0.32,
     lightColor: 0xd99b66,
     wallTint: '#2b2826',
     floorTint: '#1a191a',
@@ -134,9 +135,9 @@ export const CHAPTERS = [
     monsterName: 'Thực Thể Rừng Sương',
     monsterType: 'mist_entity',
     fogColor: 0x06070a,
-    fogDensity: 0.106,
-    ambientColor: 0x171422,
-    ambientIntensity: 0.19,
+    fogDensity: 0.074,
+    ambientColor: 0x231f33,
+    ambientIntensity: 0.36,
     lightColor: 0xd4b68c,
     wallTint: '#2d2624',
     floorTint: '#1a1d19',
@@ -185,15 +186,17 @@ export function getLevelConfig(level) {
   const puzzleCount = lvl <= 2 ? 3 : 4;
   const lockerCount = Math.min(14, 6 + Math.floor(stageInChapter * 0.6));
   const coinCount = 10 + stageInChapter * 2 + (chapter.chapter - 1) * 2;
+  const batteryCount = Math.min(7, 3 + Math.floor(stageInChapter * 0.35) + Math.floor((chapter.chapter - 1) * 0.5));
   const clearRewardCoins = 40 + lvl * 8 + (isChapterClimax ? 60 : 0);
 
-  // Monster difficulty scaling (Ch3 Màn 30 high-speed pursuit, Ch4 Màn 40 dual, Ch5 Màn 50 final night)
+  // Monster difficulty scaling (-22% speed & detection range, longer retreat cooldown after stun)
   const monsterPatrolSpeed =
-    2.0 + (lvl - 1) * 0.03 + (isChapterClimax ? 0.65 : 0) + (hasTrailingBlackout ? 0.45 : 0);
+    (2.0 + (lvl - 1) * 0.03 + (isChapterClimax ? 0.65 : 0) + (hasTrailingBlackout ? 0.45 : 0)) * 0.78;
   const monsterChaseSpeed =
-    3.75 + (lvl - 1) * 0.035 + (isChapterClimax ? 0.85 : 0) + (hasTrailingBlackout ? 0.65 : 0);
-  const monsterDetectRange = 12.5 + (lvl - 1) * 0.12 + (isChapterClimax ? 4.5 : 0);
-  const monsterStunRetreatSec = Math.max(4.5, 8.5 - (lvl - 1) * 0.06 - (isChapterClimax ? 1.8 : 0));
+    (3.75 + (lvl - 1) * 0.035 + (isChapterClimax ? 0.85 : 0) + (hasTrailingBlackout ? 0.65 : 0)) * 0.78;
+  const monsterDetectRange =
+    (12.5 + (lvl - 1) * 0.12 + (isChapterClimax ? 4.5 : 0)) * 0.78;
+  const monsterStunRetreatSec = Math.max(7.5, 12.0 - (lvl - 1) * 0.05 - (isChapterClimax ? 1.5 : 0));
 
   return {
     level: lvl,
@@ -216,6 +219,7 @@ export function getLevelConfig(level) {
     puzzleCount,
     lockerCount,
     coinCount,
+    batteryCount,
     clearRewardCoins,
     monsterPatrolSpeed,
     monsterChaseSpeed,
@@ -276,23 +280,23 @@ export function getUpgradePrice(itemId, currentLevel) {
 export function getFlashlightStats(level = 1) {
   const lvl = Math.max(1, Math.min(5, level));
   return {
-    distance: 18 + (lvl - 1) * 4.5,
-    angle: 0.48 + (lvl - 1) * 0.035,
-    intensity: 4.2 + (lvl - 1) * 0.7,
-    drainPerSec: Math.max(0.45, 1.15 - (lvl - 1) * 0.16), // % per second
-    stunDrainMultiplier: 3.4, // draining faster when shining at monster face
+    distance: 25.2 + (lvl - 1) * 6.3, // +40% tầm chiếu xa
+    angle: Math.min(1.05, 0.67 + (lvl - 1) * 0.045), // +40% góc mở
+    intensity: 5.9 + (lvl - 1) * 1.0, // +40% cường độ sáng
+    drainPerSec: Math.max(0.22, (1.15 - (lvl - 1) * 0.16) * 0.5), // -50% tốc độ hao pin
+    stunDrainMultiplier: 2.6, // hao pin nhẹ hơn khi soi đẩy lùi quái
   };
 }
 
 export function getStaminaStats(level = 1) {
   const lvl = Math.max(1, Math.min(5, level));
   return {
-    maxStamina: 100 + (lvl - 1) * 28,
-    drainPerSec: 22,
-    regenPerSec: 13 + (lvl - 1) * 2.5,
-    walkSpeed: 3.2,
-    runSpeed: 5.45,
-    boostSpeed: 6.8,
+    maxStamina: 130 + (lvl - 1) * 36, // +30% thể lực tối đa
+    drainPerSec: 19,
+    regenPerSec: 21 + (lvl - 1) * 3.5, // hồi thể lực nhanh hơn
+    walkSpeed: 3.3,
+    runSpeed: 5.55,
+    boostSpeed: 6.9,
   };
 }
 
