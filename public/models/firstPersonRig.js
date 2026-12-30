@@ -403,17 +403,17 @@ export function createFirstPersonRig(camera, characterId = 'minh') {
   // --- Real Shadow-Casting SpotLight ---
   const defaultStats = getFlashlightStats(1);
   const spotLight = new THREE.SpotLight(
-    0xfff3d8,
+    0xfff5df,
     defaultStats.intensity,
     defaultStats.distance,
     defaultStats.angle,
-    0.46,
-    0.95 // tuned decay so intensity 4.2..7.0 illuminates 18..36m cleanly with ACESFilmicToneMapping
+    0.28, // lower penumbra for a brighter, wider crisp beam
+    0.55 // lower decay so intensity illuminates 48..78m cleanly
   );
   spotLight.castShadow = true;
   spotLight.shadow.mapSize.set(1024, 1024);
   spotLight.shadow.camera.near = 0.22;
-  spotLight.shadow.camera.far = 38;
+  spotLight.shadow.camera.far = 56;
   spotLight.shadow.bias = -0.0005;
   spotLight.shadow.normalBias = 0.025;
   spotLight.shadow.radius = 3;

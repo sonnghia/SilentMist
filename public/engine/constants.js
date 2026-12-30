@@ -66,10 +66,10 @@ export const CHAPTERS = [
     subtitle: 'Tìm dấu vết của Nam trong ngôi trường bị phong tỏa suốt 12 năm',
     monsterName: 'Bóng Đen Hành Lang',
     monsterType: 'shadow',
-    fogColor: 0x05070a,
-    fogDensity: 0.057,
-    ambientColor: 0x162233,
-    ambientIntensity: 0.46,
+    fogColor: 0x2a303c,
+    fogDensity: 0.017,
+    ambientColor: 0x6c7c94,
+    ambientIntensity: 1.35,
     lightColor: 0xcfe2ff,
     wallTint: '#363b42',
     floorTint: '#25282e',
@@ -83,10 +83,10 @@ export const CHAPTERS = [
     subtitle: 'Lối hầm trường học dẫn sang khu bệnh viện ngầm bị phong tỏa từ thập niên 90',
     monsterName: 'Kẻ Mù Băng Gạc',
     monsterType: 'blind_bandaged',
-    fogColor: 0x040b07,
-    fogDensity: 0.068,
-    ambientColor: 0x1d3624,
-    ambientIntensity: 0.38,
+    fogColor: 0x263432,
+    fogDensity: 0.020,
+    ambientColor: 0x648074,
+    ambientIntensity: 1.28,
     lightColor: 0xb8d982,
     wallTint: '#2d3d31',
     floorTint: '#1c261f',
@@ -100,10 +100,10 @@ export const CHAPTERS = [
     subtitle: 'Khu chung cư và khách sạn bỏ hoang bị cô lập trong sương cùng những tiếng gọi giả dạng',
     monsterName: 'Kẻ Giả Dạng',
     monsterType: 'mimic',
-    fogColor: 0x09080b,
-    fogDensity: 0.066,
-    ambientColor: 0x2e251e,
-    ambientIntensity: 0.40,
+    fogColor: 0x2e313b,
+    fogDensity: 0.019,
+    ambientColor: 0x7a7682,
+    ambientIntensity: 1.32,
     lightColor: 0xe8c48e,
     wallTint: '#40362f',
     floorTint: '#29211c',
@@ -117,10 +117,10 @@ export const CHAPTERS = [
     subtitle: 'Đường hầm tối tăm, vách đá ẩm ướt và tiếng kim loại cào đất vọng lại trong bóng tối',
     monsterName: 'Bóng Đêm Hầm Mỏ',
     monsterType: 'mine_stalker',
-    fogColor: 0x050506,
-    fogDensity: 0.082,
-    ambientColor: 0x211e1d,
-    ambientIntensity: 0.32,
+    fogColor: 0x282d36,
+    fogDensity: 0.024,
+    ambientColor: 0x686c75,
+    ambientIntensity: 1.22,
     lightColor: 0xd99b66,
     wallTint: '#2b2826',
     floorTint: '#1a191a',
@@ -134,10 +134,10 @@ export const CHAPTERS = [
     subtitle: 'Căn nhà cổ nhiều gian nằm giữa rừng sương mù dày đặc — nơi khởi nguồn lời nguyền',
     monsterName: 'Thực Thể Rừng Sương',
     monsterType: 'mist_entity',
-    fogColor: 0x06070a,
-    fogDensity: 0.074,
-    ambientColor: 0x231f33,
-    ambientIntensity: 0.36,
+    fogColor: 0x2a2f3d,
+    fogDensity: 0.022,
+    ambientColor: 0x6e738c,
+    ambientIntensity: 1.28,
     lightColor: 0xd4b68c,
     wallTint: '#2d2624',
     floorTint: '#1a1d19',
@@ -280,11 +280,11 @@ export function getUpgradePrice(itemId, currentLevel) {
 export function getFlashlightStats(level = 1) {
   const lvl = Math.max(1, Math.min(5, level));
   return {
-    distance: 25.2 + (lvl - 1) * 6.3, // +40% tầm chiếu xa
-    angle: Math.min(1.05, 0.67 + (lvl - 1) * 0.045), // +40% góc mở
-    intensity: 5.9 + (lvl - 1) * 1.0, // +40% cường độ sáng
+    distance: 48 + (lvl - 1) * 7.5, // chiếu xa tối thiểu 48m..78m
+    angle: Math.min(1.12, 0.72 + (lvl - 1) * 0.05), // góc mở rộng
+    intensity: 12.0 + (lvl - 1) * 2.2, // gấp đôi cường độ sáng
     drainPerSec: Math.max(0.22, (1.15 - (lvl - 1) * 0.16) * 0.5), // -50% tốc độ hao pin
-    stunDrainMultiplier: 2.6, // hao pin nhẹ hơn khi soi đẩy lùi quái
+    stunDrainMultiplier: 2.6,
   };
 }
 

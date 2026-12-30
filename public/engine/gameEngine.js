@@ -78,11 +78,16 @@ export class GameEngine {
     this.renderer.shadowMap.enabled = true;
     this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    this.renderer.toneMappingExposure = 1.18;
+    this.renderer.toneMappingExposure = 1.5;
     this.container.appendChild(this.renderer.domElement);
 
     this.scene = new THREE.Scene();
-    this.camera = new THREE.PerspectiveCamera(72, window.innerWidth / Math.max(1, window.innerHeight), 0.08, 70);
+    this.camera = new THREE.PerspectiveCamera(72, window.innerWidth / Math.max(1, window.innerHeight), 0.08, 95);
+    // Soft ambient PointLight attached to player so surroundings stay clearly visible even with flashlight OFF
+    this.playerAuraLight = new THREE.PointLight(0xdce6f5, 0.9, 12.5, 1.0);
+    this.playerAuraLight.position.set(0, 0.05, 0);
+    this.playerAuraLight.castShadow = false;
+    this.camera.add(this.playerAuraLight);
     this.scene.add(this.camera);
 
     // Controller
@@ -128,8 +133,8 @@ export class GameEngine {
     this.doomsdayActive = false;
     this.doomsdayFactor = 0;
     this.baseFogColor = new THREE.Color(0x05070a);
-    this.baseFogDensity = 0.085;
-    this.doomsdayFogColor = new THREE.Color(0x220406);
+    this.baseFogDensity = 0.017;
+    this.doomsdayFogColor = new THREE.Color(0x461820);
     this._tempFogColor = new THREE.Color();
     this.smokeBursts = [];
 
@@ -189,28 +194,32 @@ export class GameEngine {
 
     const ch = this.levelConfig.chapterInfo;
     const fogDensity = this.levelConfig.isBlackout
-      ? Math.min(0.102, (ch.fogDensity || 0.062) * 1.24)
-      : (ch.fogDensity || 0.060);
+      ? Math.min(0.025, (ch.fogDensity || 0.018) * 1.25)
+      : (ch.fogDensity || 0.018);
 
-    this.baseFogColor.setHex(ch.fogColor ?? 0x05070a);
+    this.baseFogColor.setHex(ch.fogColor ?? 0x2a303c);
     this.baseFogDensity = fogDensity;
     this.doomsdayActive = Boolean(worldState?.doomsdayActive);
     this.doomsdayFactor = this.doomsdayActive ? 1 : 0;
 
     this.scene.background = this.baseFogColor.clone();
-    this.scene.fog = new THREE.FogExp2(ch.fogColor ?? 0x05070a, fogDensity);
+    this.scene.fog = new THREE.FogExp2(ch.fogColor ?? 0x2a303c, fogDensity);
 
-    // Balanced ambient & hemisphere lighting so dark corners stay eerie yet readable
-    const ambInt = this.levelConfig.isBlackout ? 0.18 : (ch.ambientIntensity ?? 0.42);
-    this.ambientLight = new THREE.AmbientLight(ch.ambientColor ?? 0x162233, ambInt);
+    // Bright, clear horror lighting: walls, corridors, doors & props clearly visible even outside flashlight cone
+    const ambInt = this.levelConfig.isBlackout ? 0.85 : (ch.ambientIntensity ?? 1.35);
+    this.ambientLight = new THREE.AmbientLight(ch.ambientColor ?? 0x6c7c94, ambInt);
     this.scene.add(this.ambientLight);
 
     this.hemiLight = new THREE.HemisphereLight(
-      ch.ambientColor ?? 0x203048,
-      0x0d1016,
-      this.levelConfig.isBlackout ? 0.16 : 0.34
+      0x9cb0cc,
+      0x3a404d,
+      this.levelConfig.isBlackout ? 0.65 : 1.05
     );
     this.scene.add(this.hemiLight);
+
+    if (this.playerAuraLight) {
+      this.playerAuraLight.intensity = this.levelConfig.isBlackout ? 0.85 : 0.9;
+    }
 
     // Build procedural 3D map
     this.worldView = buildMap3D(this.scene, mapData);
@@ -1020,7 +1029,7 @@ export class GameEngine {
       if (this.scene.fog) {
         this._tempFogColor.copy(this.baseFogColor).lerp(this.doomsdayFogColor, this.doomsdayFactor);
         this.scene.fog.color.copy(this._tempFogColor);
-        this.scene.fog.density = this.baseFogDensity + this.doomsdayFactor * 0.018;
+        this.scene.fog.density = this.baseFogDensity + this.doomsdayFactor * 0.008;
         if (this.scene.background && this.scene.background.isColor) {
           this.scene.background.copy(this._tempFogColor);
         }

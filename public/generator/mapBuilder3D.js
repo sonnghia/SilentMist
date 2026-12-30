@@ -751,9 +751,9 @@ export function buildMap3D(scene, mapData) {
 
   const lightPool = [];
   if (!isBlackout) {
-    const poolDist = chapterInfo.chapter === 4 ? 9.5 : 12.0;
+    const poolDist = chapterInfo.chapter === 4 ? 15.5 : 18.0;
     for (let i = 0; i < POOL_LIGHT_COUNT; i++) {
-      const pl = new THREE.PointLight(baseLightHex, 0, poolDist, 2.0);
+      const pl = new THREE.PointLight(baseLightHex, 0, poolDist, 1.1);
       pl.castShadow = false;
       group.add(pl);
       lightPool.push(pl);
@@ -2257,22 +2257,22 @@ export function buildMap3D(scene, mapData) {
               item.fx.data.position.z
             );
             if (hasHospitalAlarm) {
-              tempLightColor.copy(baseLightColor).lerp(alarmRedColor, alarmPulse * 0.88);
+              tempLightColor.copy(baseLightColor).lerp(alarmRedColor, alarmPulse * 0.72);
               pl.color.copy(tempLightColor);
-              pl.intensity = (0.75 + alarmPulse * 1.35) * item.fx.currentFactor;
+              pl.intensity = (2.2 + alarmPulse * 1.6) * item.fx.currentFactor;
             } else if (doomsdayFactor > 0.01) {
-              tempLightColor.copy(baseLightColor).lerp(doomsdayCrimsonColor, doomsdayFactor * 0.9);
+              tempLightColor.copy(baseLightColor).lerp(doomsdayCrimsonColor, doomsdayFactor * 0.78);
               pl.color.copy(tempLightColor);
-              pl.intensity = (0.9 + doomsdayPulse * 0.85) * item.fx.currentFactor;
+              pl.intensity = (2.2 + doomsdayPulse * 1.2) * item.fx.currentFactor;
             } else {
               pl.color.copy(baseLightColor);
               const baseInt = isMine
                 ? item.fx.data.isHallway
-                  ? 0.72
-                  : 0.86
+                  ? 2.2
+                  : 2.5
                 : item.fx.data.isHallway
-                  ? 1.15
-                  : 1.35;
+                  ? 2.9
+                  : 3.3;
               pl.intensity = baseInt * item.fx.currentFactor;
             }
           } else {
