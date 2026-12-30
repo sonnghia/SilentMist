@@ -186,7 +186,7 @@ export function getLevelConfig(level) {
   const puzzleCount = lvl <= 2 ? 3 : 4;
   const lockerCount = Math.min(14, 6 + Math.floor(stageInChapter * 0.6));
   const coinCount = 10 + stageInChapter * 2 + (chapter.chapter - 1) * 2;
-  const batteryCount = Math.min(7, 3 + Math.floor(stageInChapter * 0.35) + Math.floor((chapter.chapter - 1) * 0.5));
+  const staminaFlaskCount = Math.min(6, 3 + Math.floor(stageInChapter * 0.3) + Math.floor((chapter.chapter - 1) * 0.4));
   const clearRewardCoins = 40 + lvl * 8 + (isChapterClimax ? 60 : 0);
 
   // Monster difficulty scaling (-22% speed & detection range, longer retreat cooldown after stun)
@@ -219,7 +219,7 @@ export function getLevelConfig(level) {
     puzzleCount,
     lockerCount,
     coinCount,
-    batteryCount,
+    staminaFlaskCount,
     clearRewardCoins,
     monsterPatrolSpeed,
     monsterChaseSpeed,
@@ -229,14 +229,14 @@ export function getLevelConfig(level) {
 }
 
 export const SHOP_ITEMS = {
-  battery: {
-    id: 'battery',
-    name: 'Pin Dự Phòng',
-    shortName: 'Pin (Phím 1)',
-    description: 'Nhấn phím 1 để hồi ngay 100% pin đèn pin.',
+  stamina_flask: {
+    id: 'stamina_flask',
+    name: 'Bình Hồi Thể Lực',
+    shortName: 'Hồi sức (Phím 1)',
+    description: 'Nhấn phím 1 để hồi ngay 100% thể lực và hết thở dốc tức thì.',
     type: 'consumable',
     hotkey: '1',
-    price: 25,
+    price: 20,
     maxCarry: 5,
   },
   energy_drink: {
@@ -253,7 +253,7 @@ export const SHOP_ITEMS = {
     id: 'flashlight_upgrade',
     name: 'Nâng Cấp Đèn Pin',
     shortName: 'Đèn pin',
-    description: 'Tăng tầm chiếu sáng, độ sáng và giảm hao pin (giữ xuyên suốt chiến dịch).',
+    description: 'Tăng tầm chiếu sáng xa hơn, chùm sáng rộng hơn và đẩy lùi Bóng Đen Hành Lang nhanh hơn (giữ xuyên suốt chiến dịch).',
     type: 'upgrade',
     maxLevel: 5,
     basePrice: 50,
@@ -280,11 +280,12 @@ export function getUpgradePrice(itemId, currentLevel) {
 export function getFlashlightStats(level = 1) {
   const lvl = Math.max(1, Math.min(5, level));
   return {
-    distance: 48 + (lvl - 1) * 7.5, // chiếu xa tối thiểu 48m..78m
-    angle: Math.min(1.12, 0.72 + (lvl - 1) * 0.05), // góc mở rộng
-    intensity: 12.0 + (lvl - 1) * 2.2, // gấp đôi cường độ sáng
-    drainPerSec: Math.max(0.22, (1.15 - (lvl - 1) * 0.16) * 0.5), // -50% tốc độ hao pin
-    stunDrainMultiplier: 2.6,
+    distance: 48 + (lvl - 1) * 7.5, // chiếu xa 48m..78m
+    angle: Math.min(1.16, 0.72 + (lvl - 1) * 0.07), // chùm sáng rộng hơn theo cấp
+    intensity: 12.0 + (lvl - 1) * 2.2, // sáng mạnh
+    drainPerSec: 0, // Đèn pin không giới hạn pin!
+    stunDrainMultiplier: 0,
+    stunSpeedMultiplier: Number((1.0 + (lvl - 1) * 0.22).toFixed(2)), // đẩy lùi Bóng Đen nhanh hơn theo cấp
   };
 }
 

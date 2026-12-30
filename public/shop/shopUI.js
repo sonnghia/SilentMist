@@ -823,20 +823,20 @@ export class ShopUI {
       if (nextCfg.hasHospitalAlarm) {
         climaxWarningHtml = `<div class="sm-shop-climax-warn">⚠ CẢNH BÁO MÀN ${nextLevel}: Báo động bệnh viện hú vang — Kẻ Mù Băng Gạc sẽ truy đuổi liên tục! Hãy giữ im lặng khi cần và chuẩn bị kỹ trước khi kích hoạt thang máy.</div>`;
       } else if (nextCfg.hasTrailingBlackout) {
-        climaxWarningHtml = `<div class="sm-shop-climax-warn">⚠ CẢNH BÁO MÀN ${nextLevel}: Rượt đuổi tốc độ cao — Đèn hành lang sẽ tắt dần sau lưng bạn! Hãy chuẩn bị đủ Pin Dự Phòng và Nước Tăng Lực để thoát khỏi Kẻ Giả Dạng.</div>`;
+        climaxWarningHtml = `<div class="sm-shop-climax-warn">⚠ CẢNH BÁO MÀN ${nextLevel}: Rượt đuổi tốc độ cao — Đèn hành lang sẽ tắt dần sau lưng bạn! Hãy chuẩn bị đủ Bình Hồi Thể Lực và Nước Tăng Lực để thoát khỏi Kẻ Giả Dạng.</div>`;
       } else if (nextCfg.hasDualMineBlind) {
         climaxWarningHtml = `<div class="sm-shop-climax-warn">⚠ CẢNH BÁO SONG QUÁI (MÀN ${nextLevel}): Bóng Đêm Hầm Mỏ &amp; Kẻ Mù Băng Gạc sẽ cùng rượt đuổi trong đường hầm hẹp! Tuyệt đối đừng tách lẻ và hãy giữ im lặng khi cần.</div>`;
       } else if (nextCfg.isFinalNight) {
-        climaxWarningHtml = `<div class="sm-shop-climax-warn">⚠ MÀN KẾT CHIẾN DỊCH (MÀN ${nextLevel}): Chuẩn bị đối mặt "Đêm Tận" cùng Thực Thể Rừng Sương! Hãy nâng cấp tối đa và mang đủ Pin Dự Phòng + Nước Tăng Lực.</div>`;
+        climaxWarningHtml = `<div class="sm-shop-climax-warn">⚠ MÀN KẾT CHIẾN DỊCH (MÀN ${nextLevel}): Chuẩn bị đối mặt "Đêm Tận" cùng Thực Thể Rừng Sương! Hãy nâng cấp tối đa Đèn Pin, Thể Lực và mang đủ Bình Hồi Thể Lực + Nước Tăng Lực.</div>`;
       } else if (nextCfg.isBlackout) {
-        climaxWarningHtml = `<div class="sm-shop-climax-warn">⚠ CẢNH BÁO MÀN ${nextLevel}: Khu vực sắp bước vào trạng thái MẤT ĐIỆN TOÀN PHẦN — Bóng Đen sẽ hung hãn và nhanh hơn nhiều! Hãy chuẩn bị đủ Pin Dự Phòng.</div>`;
+        climaxWarningHtml = `<div class="sm-shop-climax-warn">⚠ CẢNH BÁO MÀN ${nextLevel}: Khu vực sắp bước vào trạng thái MẤT ĐIỆN TOÀN PHẦN — Bóng Đen sẽ hung hãn và nhanh hơn nhiều! Hãy nâng cấp Đèn Pin và chuẩn bị đủ vật phẩm hồi sức.</div>`;
       }
     }
 
     // Item calculations
-    const batteryItem = SHOP_ITEMS.battery;
-    const batteryFull = stats.batteries >= batteryItem.maxCarry;
-    const batteryCanBuy = !batteryFull && stats.coins >= batteryItem.price;
+    const flaskItem = SHOP_ITEMS.stamina_flask;
+    const flaskFull = stats.batteries >= flaskItem.maxCarry;
+    const flaskCanBuy = !flaskFull && stats.coins >= flaskItem.price;
 
     const drinkItem = SHOP_ITEMS.energy_drink;
     const drinkFull = stats.energyDrinks >= drinkItem.maxCarry;
@@ -924,35 +924,35 @@ export class ShopUI {
 
         <div class="sm-shop-section-title">Vật Phẩm &amp; Nâng Cấp Sinh Tồn</div>
         <div class="sm-shop-grid">
-          <!-- Pin Dự Phòng -->
+          <!-- Bình Hồi Thể Lực -->
           <div class="sm-shop-card">
             <div>
               <div class="sm-shop-card-top">
-                <h3 class="sm-shop-card-name">${escapeHtml(batteryItem.name)}</h3>
-                <span class="sm-shop-card-tag">Phím ${escapeHtml(batteryItem.hotkey)}</span>
+                <h3 class="sm-shop-card-name">${escapeHtml(flaskItem.name)}</h3>
+                <span class="sm-shop-card-tag">Phím ${escapeHtml(flaskItem.hotkey)}</span>
               </div>
-              <p class="sm-shop-card-desc">${escapeHtml(batteryItem.description)}</p>
+              <p class="sm-shop-card-desc">${escapeHtml(flaskItem.description)}</p>
             </div>
             <div class="sm-shop-stats">
               <div class="sm-shop-stat-row">
                 <span>Đang mang theo</span>
-                <span class="sm-shop-stat-up">${stats.batteries} / ${batteryItem.maxCarry} viên</span>
+                <span class="sm-shop-stat-up">${stats.batteries} / ${flaskItem.maxCarry} bình</span>
               </div>
               <div class="sm-shop-stat-row">
                 <span>Hiệu quả</span>
-                <span>Hồi ngay 100% pin</span>
+                <span>Hồi ngay 100% thể lực</span>
               </div>
             </div>
             <div class="sm-shop-card-footer">
-              <span class="sm-shop-price">${batteryItem.price} Xu</span>
+              <span class="sm-shop-price">${flaskItem.price} Xu</span>
               <button
                 type="button"
                 class="sm-shop-btn"
                 data-shop-action="buy"
-                data-item-id="battery"
-                ${batteryCanBuy ? '' : 'disabled'}
+                data-item-id="stamina_flask"
+                ${flaskCanBuy ? '' : 'disabled'}
               >
-                ${batteryFull ? 'Đã đầy túi' : stats.coins < batteryItem.price ? 'Không đủ Xu' : 'Mua Pin'}
+                ${flaskFull ? 'Đã đầy túi' : stats.coins < flaskItem.price ? 'Không đủ Xu' : 'Mua Bình Hồi Sức'}
               </button>
             </div>
           </div>
@@ -1002,12 +1002,12 @@ export class ShopUI {
             </div>
             <div class="sm-shop-stats">
               <div class="sm-shop-stat-row">
-                <span>Tầm chiếu sáng</span>
-                <span>${flCur.distance.toFixed(1)}m${flNext ? ` <span class="sm-shop-stat-up">→ ${flNext.distance.toFixed(1)}m</span>` : ' (Tối đa)'}</span>
+                <span>Tầm &amp; góc chiếu</span>
+                <span>${flCur.distance.toFixed(0)}m / ${Math.round((flCur.angle * 180) / Math.PI)}°${flNext ? ` <span class="sm-shop-stat-up">→ ${flNext.distance.toFixed(0)}m / ${Math.round((flNext.angle * 180) / Math.PI)}°</span>` : ' (Tối đa)'}</span>
               </div>
               <div class="sm-shop-stat-row">
-                <span>Tiêu hao pin</span>
-                <span>${flCur.drainPerSec.toFixed(2)}%/s${flNext ? ` <span class="sm-shop-stat-up">→ ${flNext.drainPerSec.toFixed(2)}%/s</span>` : ' (Tối ưu)'}</span>
+                <span>Tốc độ đẩy lùi quái</span>
+                <span>${(flCur.stunSpeedMultiplier || 1).toFixed(2)}x${flNext ? ` <span class="sm-shop-stat-up">→ ${(flNext.stunSpeedMultiplier || 1).toFixed(2)}x</span>` : ' (Tối đa)'}</span>
               </div>
             </div>
             <div class="sm-shop-card-footer">

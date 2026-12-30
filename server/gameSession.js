@@ -652,9 +652,8 @@ export class GameSession {
     if (Number.isFinite(payload.speed)) {
       player.speed = Math.max(0, Math.min(12, payload.speed));
     }
-    if (Number.isFinite(payload.battery)) {
-      player.battery = Math.max(0, Math.min(100, payload.battery));
-    }
+    // Unlimited flashlight battery — always 100%
+    player.battery = 100;
     if (Number.isFinite(payload.stamina)) {
       player.stamina = Math.max(0, Math.min(player.maxStamina, payload.stamina));
     }
@@ -662,7 +661,7 @@ export class GameSession {
       player.exhausted = payload.exhausted;
     }
     if (typeof payload.flashlightOn === 'boolean') {
-      player.flashlightOn = player.battery > 0 ? payload.flashlightOn : false;
+      player.flashlightOn = payload.flashlightOn;
     }
 
     // Generate footsteps / exhausted breathing noise periodically for MonsterAI
@@ -833,15 +832,17 @@ export class GameSession {
         message = `+${value} Xu Sinh Tồn`;
         break;
       }
+      case 'stamina_flask':
       case 'battery': {
-        const maxCarry = SHOP_ITEMS.battery?.maxCarry || 5;
+        const maxCarry = SHOP_ITEMS.stamina_flask?.maxCarry || 5;
         if ((player.inventory.batteries || 0) < maxCarry) {
           player.inventory.batteries = (player.inventory.batteries || 0) + 1;
           this.syncPlayerToMember(player);
-          message = 'Đã nhặt +1 Pin Dự Phòng (Nhấn phím 1 để dùng)';
+          message = 'Đã nhặt +1 Bình Hồi Thể Lực (Nhấn phím 1 để dùng)';
         } else {
-          player.battery = Math.min(100, (player.battery || 0) + 45);
-          message = 'Túi pin đã đầy — Sạc trực tiếp +45% pin đèn pin!';
+          player.stamina = player.maxStamina;
+          player.exhausted = false;
+          message = 'Túi đã đầy — Hồi ngay 100% thể lực!';
         }
         break;
       }
@@ -1489,27 +1490,31 @@ export class GameSession {
 
     const rawId = String(payload.itemId || payload.hotkey || '').toLowerCase();
     const itemId =
-      rawId === '1' || rawId === 'battery'
-        ? 'battery'
+      rawId === '1' || rawId === 'stamina_flask' || rawId === 'battery'
+        ? 'stamina_flask'
         : rawId === '2' || rawId === 'energy_drink' || rawId === 'energydrink'
           ? 'energy_drink'
           : rawId;
 
-    if (itemId === 'battery') {
+    if (itemId === 'stamina_flask') {
+      if (player.state === 'hiding') {
+        return { ok: false, error: 'Hãy ra khỏi tủ trước khi dùng Bình Hồi Thể Lực.' };
+      }
       if (player.inventory.batteries <= 0) {
-        return { ok: false, error: 'Bạn đã hết Pin Dự Phòng! Hãy mua thêm ở Cửa Hàng giữa màn.' };
+        return { ok: false, error: 'Bạn đã hết Bình Hồi Thể Lực! Hãy mua thêm ở Cửa Hàng giữa màn.' };
       }
       player.inventory.batteries -= 1;
-      player.battery = 100;
+      player.stamina = player.maxStamina;
+      player.exhausted = false;
       this.syncPlayerToMember(player);
 
       const res = {
         ok: true,
         playerId: player.id,
-        itemId: 'battery',
-        battery: 100,
+        itemId: 'stamina_flask',
+        stamina: player.stamina,
         batteries: player.inventory.batteries,
-        message: 'Đã lắp Pin Dự Phòng — Đèn pin đầy 100%!',
+        message: 'Đã dùng Bình Hồi Thể Lực — Hồi đầy 100% thể lực và hết thở dốc!',
       };
       this.io.to(this.room.code).emit(SOCKET_EVENTS.USE_CONSUMABLE, res);
       return res;
@@ -1663,13 +1668,14 @@ export class GameSession {
     const member = this.room.members.get(socketId);
     if (!member) return { ok: false, error: 'Không tìm thấy thông tin người chơi.' };
 
-    const itemId = payload.itemId;
+    const rawItemId = payload.itemId === 'battery' ? 'stamina_flask' : payload.itemId;
+    const itemId = rawItemId;
     const item = SHOP_ITEMS[itemId];
     if (!item) return { ok: false, error: 'Vật phẩm không tồn tại trong cửa hàng.' };
 
-    if (itemId === 'battery') {
+    if (itemId === 'stamina_flask') {
       if ((member.batteries || 0) >= item.maxCarry) {
-        return { ok: false, error: `Bạn đã mang tối đa ${item.maxCarry} Pin Dự Phòng!` };
+        return { ok: false, error: `Bạn đã mang tối đa ${item.maxCarry} Bình Hồi Thể Lực!` };
       }
       if ((member.coins || 0) < item.price) {
         return { ok: false, error: `Không đủ Xu Sinh Tồn (cần ${item.price} Xu)!` };

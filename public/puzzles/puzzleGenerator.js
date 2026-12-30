@@ -723,18 +723,18 @@ export function generatePuzzlesForMap(rng, levelConfig, rooms) {
     });
   }
 
-  // 11. SPARE BATTERIES SCATTERED ACROSS MAP (easier lighting exploration!)
-  const batteryCount = levelConfig.batteryCount || 4;
-  const batteryRooms = rng.shuffle(allSearchRooms);
-  for (let i = 0; i < batteryCount; i++) {
-    const bRoom = batteryRooms[i % batteryRooms.length];
+  // 11. STAMINA FLASKS SCATTERED ACROSS MAP (replaces obsolete spare batteries!)
+  const flaskCount = levelConfig.staminaFlaskCount || 4;
+  const flaskRooms = rng.shuffle(allSearchRooms);
+  for (let i = 0; i < flaskCount; i++) {
+    const fRoom = flaskRooms[i % flaskRooms.length];
     collectibles.push({
-      id: `item-battery-${levelConfig.level}-${i + 1}`,
-      kind: 'battery',
-      label: 'Pin Dự Phòng',
-      position: claimFloorSpot(bRoom, 0.95, 0.42),
-      roomId: bRoom.id,
-      roomName: bRoom.name,
+      id: `item-flask-${levelConfig.level}-${i + 1}`,
+      kind: 'stamina_flask',
+      label: 'Bình Hồi Thể Lực',
+      position: claimFloorSpot(fRoom, 0.95, 0.42),
+      roomId: fRoom.id,
+      roomName: fRoom.name,
       picked: false,
     });
   }

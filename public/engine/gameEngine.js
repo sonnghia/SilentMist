@@ -267,6 +267,7 @@ export class GameEngine {
     this.jumpscareMonsterId = null;
     this.hudUI.setJumpscareActive(false);
     this.hudUI.setLockerMode(false);
+    this.hudUI.updateThreatIndicators([], true);
     this.hudUI.setPlayerStateBanner('alive');
     this.hudUI.setStunProgress(0);
 
@@ -865,7 +866,7 @@ export class GameEngine {
           pitch: d.pitch || 0,
           speed: d.speed || 0,
           flashlightOn: Boolean(d.flashlightOn && d.state === 'alive'),
-          batteryRatio: (d.battery ?? 100) / 100,
+          batteryRatio: 1.0,
         },
         dt
       );
@@ -961,12 +962,50 @@ export class GameEngine {
     const flashStats = getFlashlightStats(this.controller.flashlightLevel);
     const flashlightActive = Boolean(
       this.controller.flashlightOn &&
-      this.controller.battery > 0 &&
       this.controller.playerState === 'alive' &&
       !jumpscareActive
     );
 
     this.camera.getWorldDirection(this._camDir);
+
+    // 5b. Update Red Directional Threat Indicators around crosshair (supports multiple monsters on Màn 40 & 50!)
+    const threats = [];
+    const fwdLen = Math.hypot(this._camDir.x, this._camDir.z) || 1;
+    const fwdX = this._camDir.x / fwdLen;
+    const fwdZ = this._camDir.z / fwdLen;
+    const rightX = -fwdZ;
+    const rightZ = fwdX;
+    for (const entry of this.monsterModels.values()) {
+      const mData = entry.data || {};
+      const dx = entry.pos.x - this.camera.position.x;
+      const dz = entry.pos.z - this.camera.position.z;
+      const dist = Math.hypot(dx, dz);
+      const isChasing = mData.state === 'chase' || mData.state === 'jumpscare';
+      const isStunned = mData.state === 'stunned';
+      const isRetreating = mData.state === 'retreat';
+      if (isStunned) continue;
+      if (isRetreating && dist > 11) continue;
+      if (dist <= 25 || isChasing) {
+        const fDot = dx * fwdX + dz * fwdZ;
+        const rDot = dx * rightX + dz * rightZ;
+        const angleDeg = (Math.atan2(rDot, fDot) * 180) / Math.PI;
+        const prox = Math.max(0, Math.min(1, (25 - dist) / 21));
+        const intensity = isChasing
+          ? Math.max(0.55, Math.min(1, prox * 0.72 + 0.45))
+          : isRetreating
+            ? prox * 0.38
+            : Math.max(0.2, prox * 0.85);
+        threats.push({
+          id: entry.id,
+          angleDeg,
+          dist,
+          intensity,
+          chasing: isChasing,
+          enraged: Boolean(mData.isolatedRage),
+        });
+      }
+    }
+    this.hudUI.updateThreatIndicators(threats, jumpscareActive || this.controller.playerState === 'dead');
     const hitEntry = this._findFlashlightHitMonster(flashlightActive, flashStats, colliders);
     const shiningAtFace = Boolean(hitEntry);
     this.controller.shiningMonsterFace = shiningAtFace;
@@ -1008,7 +1047,7 @@ export class GameEngine {
 
       this.fpRig.update(dt, {
         flashlightOn: flashlightActive,
-        batteryRatio: this.controller.battery / 100,
+        batteryRatio: 1.0,
         flashlightLevel: this.controller.flashlightLevel,
         hidden: hideRig,
         isMoving: ctrlInfo.moving,

@@ -2325,8 +2325,8 @@ export class HorrorAudioEngine {
     const ctx = this.ctx;
     const now = ctx.currentTime;
 
-    if (itemId === 'battery') {
-      // Two crisp battery latch clicks + subtle power-up whine
+    if (itemId === 'stamina_flask' || itemId === 'battery') {
+      // Crisp refreshing flask uncork & chime
       [0, 0.09].forEach((offset, idx) => {
         const src = ctx.createBufferSource();
         src.buffer = this.noiseBuffer;

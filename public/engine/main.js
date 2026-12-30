@@ -345,8 +345,9 @@ class SilentMistApp {
           this.engine.setInputBlocked(true);
           this.puzzleModals.openNote(res.noteData);
         } else {
-          if (res.kind === 'battery' && res.message && res.message.includes('+45%')) {
-            this.engine.controller.battery = Math.min(100, this.engine.controller.battery + 45);
+          if (res.kind === 'stamina_flask' && res.message && res.message.includes('100%')) {
+            this.engine.controller.stamina = this.engine.controller.maxStamina;
+            this.engine.controller.exhausted = false;
           }
           if (res.message) {
             this.hudUI.showToast(res.message);

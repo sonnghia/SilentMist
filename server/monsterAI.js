@@ -1,4 +1,4 @@
-import { MONSTER_STUN_LOOK_SEC } from '../public/engine/constants.js';
+import { MONSTER_STUN_LOOK_SEC, getFlashlightStats } from '../public/engine/constants.js';
 import { resolveCircleWallCollision } from '../public/generator/mapGenerator.js';
 
 const MONSTER_RADIUS = 0.42;
@@ -519,9 +519,10 @@ export class MonsterAI {
     if (this.monsterType === 'blind_bandaged') return false;
 
     if (this.state === 'stunned' || this.state === 'retreat' || this.state === 'jumpscare') return false;
-    if (!player || player.state !== 'alive' || !player.flashlightOn || player.battery <= 0) return false;
+    if (!player || player.state !== 'alive' || !player.flashlightOn) return false;
 
-    const maxRange = 26 + ((player.upgrades?.flashlightLevel || 1) - 1) * 6.3;
+    const flStats = getFlashlightStats(player.upgrades?.flashlightLevel || 1);
+    const maxRange = flStats.distance || 48;
     const d = dist2D(this.x, this.z, player.x, player.z);
     if (d > maxRange) return false;
 
@@ -529,11 +530,12 @@ export class MonsterAI {
       return false;
     }
 
-    const clampedIntensity = Math.max(0.5, Math.min(1.5, Number(intensity) || 1.0));
+    const baseIntensity = Math.max(0.5, Math.min(1.5, Number(intensity) || 1.0));
+    const upgradedIntensity = baseIntensity * (flStats.stunSpeedMultiplier || 1.0);
     this.lastFlashlightHitMs = nowMs;
     this.activeFlashlightPlayers.set(player.id, {
       time: nowMs,
-      intensity: clampedIntensity,
+      intensity: upgradedIntensity,
     });
     return true;
   }
@@ -1071,7 +1073,7 @@ export class MonsterAI {
 
       if (this.state !== 'stunned' && this.state !== 'retreat' && this.state !== 'jumpscare') {
         if (beamers > 0 && nowMs - this.lastFlashlightHitMs <= FLASHLIGHT_HIT_TIMEOUT_MS) {
-          const boost = Math.min(1.45, totalIntensity / Math.max(1, beamers) + (beamers - 1) * 0.25);
+          const boost = Math.min(2.2, totalIntensity / Math.max(1, beamers) + (beamers - 1) * 0.25);
           this.stunAccum += dt * boost;
           this.stunProgress = Math.min(1, this.stunAccum / requiredStunSec);
 

@@ -166,11 +166,11 @@ export class LobbyUI {
                 <div class="ctrl-item"><span class="kbd">WASD</span> <span>Di chuyển</span></div>
                 <div class="ctrl-item"><span class="kbd">Chuột</span> <span>Quan sát xung quanh</span></div>
                 <div class="ctrl-item"><span class="kbd">Shift</span> <span>Chạy nhanh (hao thể lực)</span></div>
-                <div class="ctrl-item"><span class="kbd">F</span> <span>Bật / Tắt đèn pin</span></div>
+                <div class="ctrl-item"><span class="kbd">F</span> <span>Bật / Tắt đèn pin (Pin ∞)</span></div>
                 <div class="ctrl-item"><span class="kbd">E</span> <span>Tương tác / Trốn tủ sắt</span></div>
                 <div class="ctrl-item"><span class="kbd">Giữ E</span> <span>Cứu đồng đội gục (2 giây)</span></div>
                 <div class="ctrl-item"><span class="kbd">G</span> <span>Đặt Ping 3D đánh dấu vị trí</span></div>
-                <div class="ctrl-item"><span class="kbd">1 / 2</span> <span>Dùng Pin / Nước tăng lực</span></div>
+                <div class="ctrl-item"><span class="kbd">1 / 2</span> <span>Bình hồi thể lực / Tăng lực</span></div>
                 <div class="ctrl-item"><span class="kbd">Tab / J</span> <span>Mở Nhật Ký &amp; Manh Mối</span></div>
                 <div class="ctrl-item"><span class="kbd">Enter</span> <span>Mở khung Chat đồng đội</span></div>
               </div>

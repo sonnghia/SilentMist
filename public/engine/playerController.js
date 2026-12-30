@@ -115,7 +115,7 @@ export class PlayerController {
       }
 
       if (code === 'Digit1' && !e.repeat) {
-        if (this.cb.onUseConsumable) this.cb.onUseConsumable('battery');
+        if (this.cb.onUseConsumable) this.cb.onUseConsumable('stamina_flask');
         return;
       }
 
@@ -316,9 +316,9 @@ export class PlayerController {
   }
 
   applyConsumableEffect(itemId) {
-    if (itemId === 'battery') {
-      this.battery = 100;
-      this.flashlightOn = true;
+    if (itemId === 'stamina_flask' || itemId === 'battery') {
+      this.stamina = this.maxStamina;
+      this.exhausted = false;
     } else if (itemId === 'energy_drink') {
       this.stamina = this.maxStamina;
       this.exhausted = false;
@@ -328,10 +328,6 @@ export class PlayerController {
 
   _toggleFlashlight() {
     if (this.playerState === 'hiding') return;
-    if (!this.flashlightOn && this.battery <= 0.1) {
-      if (this.cb.onToast) this.cb.onToast('Đèn pin đã hết pin! Nhấn [1] để thay Pin Dự Phòng.', 'warn');
-      return;
-    }
     this.flashlightOn = !this.flashlightOn;
     if (this.cb.onFlashlightToggle) this.cb.onFlashlightToggle(this.flashlightOn);
   }
@@ -366,16 +362,8 @@ export class PlayerController {
       this.speedBoostSec = Math.max(0, this.speedBoostSec - delta);
     }
 
-    // Flashlight battery drain
-    const flashStats = getFlashlightStats(this.flashlightLevel);
-    if (this.flashlightOn && this.playerState === 'alive') {
-      const mult = this.shiningMonsterFace ? flashStats.stunDrainMultiplier : 1.0;
-      this.battery = Math.max(0, this.battery - flashStats.drainPerSec * mult * delta);
-      if (this.battery <= 0) {
-        this.flashlightOn = false;
-        if (this.cb.onToast) this.cb.onToast('Đèn pin đã cạn sạch pin! Nhấn [1] để lắp pin mới.', 'danger');
-      }
-    }
+    // Unlimited flashlight battery — always stays at 100%
+    this.battery = 100;
 
     // Movement & Stamina (only when alive & not locked by jumpscare/UI)
     const stamStats = getStaminaStats(this.staminaLevel);
@@ -675,8 +663,8 @@ export class PlayerController {
       pitch: Number(this.pitch.toFixed(3)),
       anim: this.anim,
       speed: Number(this.speed.toFixed(2)),
-      flashlightOn: Boolean(this.flashlightOn && this.battery > 0),
-      battery: Number(this.battery.toFixed(1)),
+      flashlightOn: Boolean(this.flashlightOn),
+      battery: 100,
       stamina: Number(this.stamina.toFixed(1)),
       exhausted: Boolean(this.exhausted),
     };

@@ -50,7 +50,7 @@ SilentMist/
 | `E` | Tương tác (mở cửa, nhặt đồ, giải câu đố, đọc ghi chú, trốn/ra khỏi tủ sắt) |
 | Nhấn giữ `E` (2 giây) | Cứu đồng đội đang gục (tối đa 2 lần/người/màn, kèm 3 giây miễn sát thương sau khi hồi sinh) |
 | `G` | Ping vị trí 3D cho đồng đội kèm âm thanh báo |
-| `1` / `2` | Dùng **Pin Dự Phòng** / **Nước Tăng Lực** |
+| `1` / `2` | Dùng **Bình Hồi Thể Lực** / **Nước Tăng Lực** |
 | `Enter` | Mở ô Chat chữ |
 | `Tab` hoặc `J` | Mở Nhật ký (xem ghi chú cốt truyện & manh mối đã tìm thấy) |
 | `ESC` | Tạm dừng / mở menu |

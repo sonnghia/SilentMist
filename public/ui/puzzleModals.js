@@ -491,7 +491,7 @@ export class PuzzleModals {
             <span>🔌 Cầu chì: <strong>${inv.fuses || 0}</strong></span>
             <span>💳 Thẻ từ: <strong>${(inv.keycards?.length || inv.keycards || 0)}</strong></span>
             <span>🗿 Cổ vật: <strong>${(inv.relics?.length || 0)}</strong></span>
-            <span>🔋 Pin dự phòng: <strong>${inv.batteries || 0}</strong></span>
+            <span>🧪 Bình hồi thể lực: <strong>${inv.batteries || 0}</strong></span>
             <span>⚡ Nước tăng lực: <strong>${inv.energyDrinks || 0}</strong></span>
           </div>
         </div>

@@ -19,6 +19,7 @@ export class HudUI {
     this.gameOverVisible = false;
     this.bannerTimer = null;
     this.saveCode = 'SM-0000-0000';
+    this._threatNodes = new Map();
 
     this._buildHUD();
     this._buildSystemModals();
@@ -55,7 +56,8 @@ export class HudUI {
         <div class="teammates-list" id="hud-teammates"></div>
       </div>
 
-      <!-- Center: Crosshair, Interact Prompt, Revive Ring, Monster Stun -->
+      <!-- Center: Crosshair, Threat Direction Ring, Interact Prompt, Revive Ring, Monster Stun -->
+      <div class="threat-indicator-ring" id="threat-indicator-ring"></div>
       <div class="hud-crosshair" id="hud-crosshair"></div>
       <div class="interact-prompt hidden" id="hud-interact-prompt"></div>
 
@@ -91,13 +93,10 @@ export class HudUI {
           </div>
         </div>
 
-        <div class="meter-card">
-          <div class="meter-header">
-            <span id="hud-battery-label">Đèn pin [F]: BẬT</span>
-            <strong id="hud-battery-val">100%</strong>
-          </div>
-          <div class="meter-track">
-            <div class="meter-fill battery" id="hud-battery-fill"></div>
+        <div class="meter-card flashlight-infinity-card">
+          <div class="meter-header" style="margin-bottom:0;align-items:center;">
+            <span id="hud-battery-label">🔦 Đèn pin [F]: BẬT</span>
+            <strong id="hud-battery-val" class="infinity-badge" title="Pin không giới hạn">∞</strong>
           </div>
         </div>
       </div>
@@ -106,7 +105,7 @@ export class HudUI {
       <div class="hud-bottom-right">
         <div class="hotbar-slot" id="hotbar-battery">
           <span class="kbd">1</span>
-          <span>Pin dự phòng</span>
+          <span>Hồi thể lực</span>
           <span class="hotbar-slot-count" id="hotbar-battery-cnt">x1</span>
         </div>
         <div class="hotbar-slot" id="hotbar-drink">
@@ -152,6 +151,7 @@ export class HudUI {
       coins: this.hudRoot.querySelector('#hud-coins'),
       teammates: this.hudRoot.querySelector('#hud-teammates'),
       crosshair: this.hudRoot.querySelector('#hud-crosshair'),
+      threatRing: this.hudRoot.querySelector('#threat-indicator-ring'),
       interactPrompt: this.hudRoot.querySelector('#hud-interact-prompt'),
       reviveWrap: this.hudRoot.querySelector('#hud-revive-wrap'),
       reviveCircle: this.hudRoot.querySelector('#hud-revive-circle'),
@@ -164,7 +164,6 @@ export class HudUI {
       staminaFill: this.hudRoot.querySelector('#hud-stamina-fill'),
       batteryLabel: this.hudRoot.querySelector('#hud-battery-label'),
       batteryVal: this.hudRoot.querySelector('#hud-battery-val'),
-      batteryFill: this.hudRoot.querySelector('#hud-battery-fill'),
       batterySlot: this.hudRoot.querySelector('#hotbar-battery'),
       batteryCnt: this.hudRoot.querySelector('#hotbar-battery-cnt'),
       drinkSlot: this.hudRoot.querySelector('#hotbar-drink'),
@@ -482,19 +481,9 @@ export class HudUI {
       this.els.staminaLabel.textContent = 'Thể lực (Shift)';
     }
 
-    const batPct = Math.max(0, Math.min(100, Math.round(battery)));
-    const isLow = batPct <= 25;
-    this.els.batteryVal.textContent = `${batPct}%`;
-    this.els.batteryFill.style.width = `${batPct}%`;
-    this.els.batteryFill.classList.toggle('low', isLow);
-
-    if (batPct <= 0) {
-      this.els.batteryLabel.textContent = 'Đèn pin [F]: HẾT PIN (Nhấn 1)';
-    } else if (isLow && flashlightOn) {
-      this.els.batteryLabel.textContent = 'Đèn pin [F]: PIN YẾU — CHẬP CHỜN!';
-    } else {
-      this.els.batteryLabel.textContent = `Đèn pin [F]: ${flashlightOn ? 'BẬT' : 'TẮT'}`;
-    }
+    this.els.batteryVal.textContent = '∞';
+    this.els.batteryVal.classList.toggle('is-off', !flashlightOn);
+    this.els.batteryLabel.textContent = `🔦 Đèn pin [F]: ${flashlightOn ? 'BẬT' : 'TẮT'}`;
 
     if (typeof coins === 'number') {
       this.els.coins.textContent = `${coins} Xu`;
@@ -678,5 +667,61 @@ export class HudUI {
   hideGameOver() {
     this.gameOverVisible = false;
     this.gameOverBackdrop.classList.add('hidden');
+  }
+
+  /**
+   * Renders 0..N rotating red directional threat arcs around the center crosshair.
+   * Supports multiple simultaneous monsters (e.g. Màn 40 dual, Màn 50 Đêm Tận).
+   */
+  updateThreatIndicators(threats = [], hidden = false) {
+    const ring = this.els.threatRing;
+    if (!ring) return;
+
+    if (hidden || !Array.isArray(threats) || threats.length === 0) {
+      for (const node of this._threatNodes.values()) {
+        node.style.opacity = '0';
+      }
+      return;
+    }
+
+    const nowSec = performance.now() * 0.001;
+    const seen = new Set();
+
+    for (const t of threats) {
+      const id = String(t.id || 'primary');
+      seen.add(id);
+
+      let wrap = this._threatNodes.get(id);
+      if (!wrap) {
+        wrap = document.createElement('div');
+        wrap.className = 'threat-arc-wrap';
+        wrap.innerHTML = `
+          <svg class="threat-arc-svg" viewBox="0 0 210 210">
+            <path class="threat-arc-outer" d="M 60 27 A 90 90 0 0 1 150 27" fill="none" stroke="rgba(255,40,56,0.95)" stroke-width="6.5" stroke-linecap="round" />
+            <path class="threat-arc-inner" d="M 73 36 A 78 78 0 0 1 137 36" fill="none" stroke="rgba(255,150,158,0.65)" stroke-width="2.5" stroke-linecap="round" />
+            <polygon class="threat-chevron" points="105,6 114,20 96,20" fill="#ff2a3c" />
+          </svg>
+        `;
+        ring.appendChild(wrap);
+        this._threatNodes.set(id, wrap);
+      }
+
+      const intensity = Math.max(0.15, Math.min(1, Number(t.intensity) || 0.3));
+      const chasing = Boolean(t.chasing);
+      const pulseFreq = chasing || t.enraged ? 9.5 + intensity * 7.5 : 3.2 + intensity * 4.5;
+      const pulse = 0.72 + 0.28 * Math.sin(nowSec * pulseFreq);
+      const finalOpacity = Math.max(0.12, Math.min(1, intensity * pulse));
+      const scale = 0.96 + (chasing ? 0.08 : 0.04) * intensity * pulse;
+
+      wrap.classList.toggle('is-chasing', chasing || Boolean(t.enraged));
+      wrap.style.opacity = finalOpacity.toFixed(3);
+      wrap.style.transform = `rotate(${t.angleDeg.toFixed(1)}deg) scale(${scale.toFixed(3)})`;
+    }
+
+    for (const [id, node] of this._threatNodes.entries()) {
+      if (!seen.has(id)) {
+        node.style.opacity = '0';
+      }
+    }
   }
 }

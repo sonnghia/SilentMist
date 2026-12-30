@@ -1587,13 +1587,13 @@ export function buildMap3D(scene, mapData) {
       side: THREE.DoubleSide,
     })
   );
-  const batteryBodyMat = trackMat(
+  const flaskBodyMat = trackMat(
     new THREE.MeshStandardMaterial({
-      color: 0x1e8f5a,
-      emissive: 0x22cc77,
-      emissiveIntensity: 0.55,
-      roughness: 0.32,
-      metalness: 0.4,
+      color: 0x22c8a8,
+      emissive: 0x1ee6b8,
+      emissiveIntensity: 0.65,
+      roughness: 0.22,
+      metalness: 0.25,
     })
   );
   const highlightHaloGeo = trackGeo(new THREE.RingGeometry(0.18, 0.27, 24));
@@ -1664,24 +1664,24 @@ export function buildMap3D(scene, mapData) {
       holder.add(shard, haloRing);
       spinSpeed = 1.4;
       bobAmp = 0.09;
-    } else if (item.kind === 'battery') {
-      // Spare flashlight battery pack scattered across map
+    } else if (item.kind === 'stamina_flask' || item.kind === 'battery') {
+      // Glowing Stamina Recovery Flask scattered across map
       const body = new THREE.Mesh(
-        trackGeo(new THREE.CylinderGeometry(0.065, 0.065, 0.22, 16)),
-        batteryBodyMat
+        trackGeo(new THREE.CylinderGeometry(0.072, 0.082, 0.20, 16)),
+        flaskBodyMat
       );
-      const band = new THREE.Mesh(
-        trackGeo(new THREE.CylinderGeometry(0.068, 0.068, 0.06, 16)),
-        darkMetalMat
+      const neck = new THREE.Mesh(
+        trackGeo(new THREE.CylinderGeometry(0.036, 0.056, 0.06, 14)),
+        flaskBodyMat
       );
-      band.position.y = -0.05;
+      neck.position.y = 0.125;
       const cap = new THREE.Mesh(
-        trackGeo(new THREE.CylinderGeometry(0.032, 0.032, 0.035, 12)),
+        trackGeo(new THREE.CylinderGeometry(0.04, 0.04, 0.032, 12)),
         brassMat
       );
-      cap.position.y = 0.125;
-      holder.add(body, band, cap);
-      holder.rotation.z = 0.25;
+      cap.position.y = 0.165;
+      holder.add(body, neck, cap);
+      holder.rotation.z = 0.2;
       spinSpeed = 1.7;
       bobAmp = 0.06;
     } else if (item.kind === 'note') {
@@ -1699,8 +1699,8 @@ export function buildMap3D(scene, mapData) {
           ? 0x52f2d8
           : item.kind === 'keycard'
             ? 0x74b9ff
-            : item.kind === 'battery'
-              ? 0x45f59b
+            : item.kind === 'stamina_flask' || item.kind === 'battery'
+              ? 0x3ef5c5
               : item.kind === 'relic'
                 ? new THREE.Color(item.color || '#ffd152')
                 : 0xffebb3;
