@@ -108,7 +108,7 @@ export class GameSession {
           fuses: 0,
           keycards: [],
           relics: [],
-          notes: [],
+          notes: Array.isArray(this.room.collectedNotes) ? this.room.collectedNotes.map((n) => ({ ...n })) : [],
           batteries: member.batteries ?? 1,
           energyDrinks: member.energyDrinks ?? 1,
         },
@@ -147,6 +147,8 @@ export class GameSession {
 
     this.tickHandle = null;
     this.gameOverTimer = null;
+    this.introTimer = null;
+    this.introActive = this.level === 1;
     this.lastTickMs = Date.now();
     this.chatSeq = 0;
   }
@@ -221,7 +223,7 @@ export class GameSession {
     this.room.phase = 'playing';
     this.lastTickMs = Date.now();
 
-    // Send full initial state to every player in the room
+    // Send full initial state to every player in the room (Level 1 starts with synced 30s Cinematic Intro!)
     this.io.to(this.room.code).emit(SOCKET_EVENTS.GAME_INIT, {
       level: this.level,
       config: this.config,
@@ -230,7 +232,14 @@ export class GameSession {
       players: this.getPlayersSnapshot(),
       monster: this.getMonsterPayload(),
       room: this.room.getPublicState(),
+      playIntro: this.introActive,
     });
+
+    if (this.introActive) {
+      this.introTimer = setTimeout(() => {
+        this.endIntro(false);
+      }, 31500);
+    }
 
     let introNotice;
     if (this.config.isFinalNight) {
@@ -268,6 +277,35 @@ export class GameSession {
       clearTimeout(this.gameOverTimer);
       this.gameOverTimer = null;
     }
+    if (this.introTimer) {
+      clearTimeout(this.introTimer);
+      this.introTimer = null;
+    }
+  }
+
+  handleIntroSkip(socketId) {
+    if (!this.introActive) return { ok: true, alreadyEnded: true };
+    if (this.room.members.size > 1 && socketId !== this.room.hostId) {
+      return { ok: false, error: 'Chỉ chủ phòng mới có thể bỏ qua đoạn Intro cho cả nhóm.' };
+    }
+    this.endIntro(true);
+    return { ok: true };
+  }
+
+  endIntro(skipped = false) {
+    if (!this.introActive) return;
+    this.introActive = false;
+    if (this.introTimer) {
+      clearTimeout(this.introTimer);
+      this.introTimer = null;
+    }
+    for (const m of this.monsters) {
+      m.graceTimer = Math.max(m.graceTimer, 5.5);
+    }
+    this.io.to(this.room.code).emit(SOCKET_EVENTS.INTRO_END, {
+      level: this.level,
+      skipped: Boolean(skipped),
+    });
   }
 
   emitSystemChat(text) {
@@ -373,9 +411,11 @@ export class GameSession {
     // Update revive progress authoritatively
     this.updateRevives(dt, now);
 
-    // Step all active monster AIs (supports single, Màn 40 dual, and Màn 50 Đêm Tận)
-    for (const m of this.monsters) {
-      m.update(dt, this.players, this.doors, now);
+    // Pause monster AI during Level 1 Cinematic Intro so nobody is attacked while watching
+    if (!this.introActive) {
+      for (const m of this.monsters) {
+        m.update(dt, this.players, this.doors, now);
+      }
     }
 
     // Broadcast 20 Hz snapshots
@@ -882,14 +922,17 @@ export class GameSession {
           body: '',
           author: 'Không rõ',
         };
-        // Share story notes across all teammates' journals
+        // Share & persist story dossiers across the entire campaign's Clue Notebook
+        if (Array.isArray(this.room.collectedNotes) && !this.room.collectedNotes.some((n) => n.id === noteObj.id)) {
+          this.room.collectedNotes.push(noteObj);
+        }
         for (const p of this.players.values()) {
           if (!p.inventory.notes.some((n) => n.id === noteObj.id)) {
             p.inventory.notes.push(noteObj);
           }
         }
-        message = `Đã thu thập ghi chú: ${noteObj.title}`;
-        this.emitSystemChat(`📄 ${player.name} đã tìm thấy ghi chú "${noteObj.title}" (nhấn Tab/J để đọc lại).`);
+        message = `Đã lưu vào Sổ Tay Manh Mối: ${noteObj.title}`;
+        this.emitSystemChat(`📄 ${player.name} đã thu thập "${noteObj.title}" (nhấn J hoặc Tab mở Sổ Tay Manh Mối).`);
         break;
       }
       default: {
@@ -1636,7 +1679,7 @@ export class GameSession {
       this.io.to(this.room.code).emit(SOCKET_EVENTS.CAMPAIGN_VICTORY, victoryPayload);
       this.io.to(this.room.code).emit(SOCKET_EVENTS.ROOM_STATE, this.room.getPublicState());
       this.emitSystemChat(
-        `🌅 CHIẾN THẮNG CHIẾN DỊCH! Cả đội đã phá vỡ phong ấn Màn 50, giải cứu Nam và thoát khỏi Rừng Sương Mù! (+${rewardCoins} Xu Sinh Tồn)`
+        `🌅 CHIẾN THẮNG CHIẾN DỊCH! Cả đội đã phá vỡ phong ấn Màn 50, giải cứu thành công Huy và thoát khỏi Rừng Sương Mù! (+${rewardCoins} Xu Sinh Tồn)`
       );
       return;
     }

@@ -47,6 +47,7 @@ export class LobbyUI {
             <span>Sảnh Chờ Sinh Tồn • 50 Màn Chơi / 5 Chương</span>
           </div>
           <div class="lobby-header-actions">
+            <button type="button" class="btn btn-ghost btn-sm" id="lobby-replay-intro-btn">🎬 Xem lại Intro</button>
             <button type="button" class="btn btn-ghost btn-sm" id="lobby-mute-btn">🔊 Âm thanh: Bật</button>
             <button type="button" class="btn btn-ghost btn-sm" id="lobby-back-title-btn">← Màn Hình Chính</button>
           </div>
@@ -171,7 +172,7 @@ export class LobbyUI {
                 <div class="ctrl-item"><span class="kbd">Giữ E</span> <span>Cứu đồng đội gục (2 giây)</span></div>
                 <div class="ctrl-item"><span class="kbd">G</span> <span>Đặt Ping 3D đánh dấu vị trí</span></div>
                 <div class="ctrl-item"><span class="kbd">1 / 2</span> <span>Bình hồi thể lực / Tăng lực</span></div>
-                <div class="ctrl-item"><span class="kbd">Tab / J</span> <span>Mở Nhật Ký &amp; Manh Mối</span></div>
+                <div class="ctrl-item"><span class="kbd">Tab / J</span> <span>Mở Sổ Tay Manh Mối</span></div>
                 <div class="ctrl-item"><span class="kbd">Enter</span> <span>Mở khung Chat đồng đội</span></div>
               </div>
               <p style="font-size:12px;color:#a4b7c9;margin-top:12px;line-height:1.45;border-top:1px solid var(--border-subtle);padding-top:10px;">
@@ -184,6 +185,7 @@ export class LobbyUI {
     `;
 
     this.els = {
+      replayIntroBtn: this.container.querySelector('#lobby-replay-intro-btn'),
       muteBtn: this.container.querySelector('#lobby-mute-btn'),
       backTitleBtn: this.container.querySelector('#lobby-back-title-btn'),
       nameInput: this.container.querySelector('#lobby-player-name'),
@@ -220,6 +222,12 @@ export class LobbyUI {
   }
 
   _bindEvents() {
+    if (this.els.replayIntroBtn) {
+      this.els.replayIntroBtn.addEventListener('click', () => {
+        if (this.cb.onReplayIntro) this.cb.onReplayIntro();
+      });
+    }
+
     this.els.muteBtn.addEventListener('click', () => {
       this.muted = !this.muted;
       this.setMuted(this.muted);

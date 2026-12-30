@@ -1,5 +1,6 @@
-// 5. Campaign Victory Ending UI (Displayed upon clearing Màn 50 "Đêm Tận")
+// 5. Campaign Victory Ending UI (Màn 50 Finale — Clearing Mist & Rising Dawn Animation + Rescue of Huy + Team Stats)
 import { CHARACTERS } from '../engine/constants.js';
+import { STORY_EPILOGUE } from '../story/storyLore.js';
 
 function escapeHtml(str) {
   return String(str ?? '')
@@ -20,32 +21,38 @@ function formatDuration(totalSec) {
   return `${mins} phút ${String(secs).padStart(2, '0')} giây`;
 }
 
-const DEFAULT_EPILOGUE =
-  'Cánh Cổng Chính của Khu Rừng Sương Mù bật mở trong tiếng gầm vỡ vụn của màn đêm.\n' +
-  'Ngay phía sau bệ thờ cổ, Nam loạng choạng bước ra khỏi làn sương đỏ đang tan rã dần dưới những tia nắng bình minh đầu tiên. ' +
-  'Từ Ngôi Trường Bỏ Hoang, Tầng Hầm Bệnh Viện 1994, Chung Cư Hoang, Hầm Mỏ Tối Đen cho tới Căn Nhà Cổ giữa rừng — ' +
-  'nhóm bạn đã giữ trọn lời hứa không bỏ lại một ai phía sau.\n\n' +
-  'Lời nguyền Sương Mù đã bị phá giải. Đêm Tận đã kết thúc.';
-
 export class EndingUI {
   constructor(container) {
     this.container = container;
     this.visible = false;
     this.saveCode = 'SM-0000-0000';
     this.callbacks = {};
+    this.rafId = null;
+    this.elapsed = 0;
+    this.lastTime = 0;
+    this.mistClouds = [];
   }
 
   show({ victoryData = {}, saveCode = 'SM-0000-0000', isHost = false, onReturnToLobby = null, onReplayCampaign = null } = {}) {
+    this.hide();
     this.visible = true;
     this.saveCode = saveCode || 'SM-0000-0000';
     this.callbacks = { onReturnToLobby, onReplayCampaign };
+    this.elapsed = 0;
 
     const team = victoryData.teamStats || {};
     const players = Array.isArray(victoryData.playerStats) ? victoryData.playerStats : [];
     const totalDuration = formatDuration(victoryData.totalDurationSec ?? team.totalDurationSec ?? 0);
-    const title = victoryData.title || 'ÁNH BÌNH MINH SAU MÀN SƯƠNG';
-    const subtitle = victoryData.subtitle || 'Bạn đã vượt qua Đêm Tận (Màn 50) và giải cứu thành công Nam!';
-    const epilogue = victoryData.epilogue || DEFAULT_EPILOGUE;
+
+    // Gracefully support both structured { title, subtitle, paragraphs } and string epilogue payloads
+    const epObj = victoryData.epilogue && typeof victoryData.epilogue === 'object' ? victoryData.epilogue : null;
+    const title = epObj?.title || victoryData.title || STORY_EPILOGUE.title;
+    const subtitle = epObj?.subtitle || victoryData.subtitle || STORY_EPILOGUE.subtitle;
+    const epilogueText = epObj?.paragraphs
+      ? epObj.paragraphs.join('\n\n')
+      : typeof victoryData.epilogue === 'string' && victoryData.epilogue.trim()
+        ? victoryData.epilogue
+        : STORY_EPILOGUE.epilogueText;
 
     const totalCoins = team.coinsCollected ?? players.reduce((acc, p) => acc + (p.coinsCollected || p.coins || 0), 0);
     const totalPuzzles = team.puzzlesSolved ?? players.reduce((acc, p) => acc + (p.puzzlesSolved || 0), 0);
@@ -77,18 +84,20 @@ export class EndingUI {
     }).join('');
 
     this.container.innerHTML = `
-      <div class="ending-shell">
+      <canvas class="ending-dawn-canvas" id="ending-dawn-canvas"></canvas>
+      <div class="ending-shell" style="position:relative;z-index:2;">
         <section class="ending-hero">
-          <div class="ending-badge">✦ CHIẾN THẮNG CHIẾN DỊCH 50 MÀN • SILENT MIST ✦</div>
+          <div class="ending-badge">✦ CHIẾN THẮNG CHIẾN DỊCH 50 MÀN • DỰ ÁN SƯƠNG LẶNG ĐÃ CHẤM DỨT ✦</div>
           <h1 class="ending-title">${escapeHtml(title)}</h1>
           <div class="ending-subtitle">${escapeHtml(subtitle)}</div>
-          <div class="ending-epilogue">${escapeHtml(epilogue)}</div>
+          <div class="ending-live-caption" id="ending-live-caption">${escapeHtml(STORY_EPILOGUE.subtitlesTimeline[0])}</div>
+          <div class="ending-epilogue">${escapeHtml(epilogueText)}</div>
         </section>
 
         <section class="panel">
           <div class="panel-title">
-            <span>Tổng Kết Thành Tích Cả Nhóm</span>
-            <span class="badge badge-host">5 Chương • 50/50 Màn</span>
+            <span>Tổng Kết Thành Tích Co-op Cả Nhóm</span>
+            <span class="badge badge-host">5 Chương • 50/50 Màn • Đã Cứu Huy</span>
           </div>
           <div class="ending-team-grid">
             <div class="stat-chip">
@@ -154,6 +163,12 @@ export class EndingUI {
       </div>
     `;
 
+    this.dawnCanvas = this.container.querySelector('#ending-dawn-canvas');
+    this.dawnCtx = this.dawnCanvas ? this.dawnCanvas.getContext('2d') : null;
+    this.captionEl = this.container.querySelector('#ending-live-caption');
+    this._initDawnMist();
+    this._resizeDawnCanvas();
+
     const copyBtn = this.container.querySelector('#ending-copy-code-btn');
     if (copyBtn) {
       copyBtn.addEventListener('click', () => {
@@ -186,10 +201,108 @@ export class EndingUI {
     }
 
     this.container.classList.remove('hidden');
+    this.lastTime = performance.now();
+    this._tickDawn(this.lastTime);
+  }
+
+  _initDawnMist() {
+    this.mistClouds = [];
+    for (let i = 0; i < 20; i++) {
+      this.mistClouds.push({
+        x: Math.random(),
+        y: 0.25 + Math.random() * 0.75,
+        r: 0.16 + Math.random() * 0.24,
+        vx: (Math.random() * 0.015 + 0.005) * (Math.random() < 0.5 ? 1 : -1),
+        alpha: 0.14 + Math.random() * 0.14,
+      });
+    }
+  }
+
+  _resizeDawnCanvas() {
+    if (!this.dawnCanvas) return;
+    const dpr = Math.min(window.devicePixelRatio || 1, 2);
+    this.dawnCanvas.width = Math.max(1, Math.floor(window.innerWidth * dpr));
+    this.dawnCanvas.height = Math.max(1, Math.floor(window.innerHeight * dpr));
+  }
+
+  _tickDawn(now) {
+    if (!this.visible) return;
+    const dt = Math.min(0.08, Math.max(0.001, (now - this.lastTime) / 1000));
+    this.lastTime = now;
+    this.elapsed += dt;
+
+    // Dawn progress 0 -> 1 over first 14 seconds (dark crimson mist clears into warm golden sunrise!)
+    const dawnP = Math.min(1, this.elapsed / 14.0);
+
+    // Cycle narrative captions smoothly
+    const lines = STORY_EPILOGUE.subtitlesTimeline;
+    if (this.captionEl && lines.length > 0) {
+      const idx = Math.min(lines.length - 1, Math.floor(this.elapsed / 5.5));
+      if (this.captionEl.textContent !== lines[idx]) {
+        this.captionEl.textContent = lines[idx];
+      }
+    }
+
+    if (this.dawnCtx && this.dawnCanvas) {
+      const ctx = this.dawnCtx;
+      const w = this.dawnCanvas.width;
+      const h = this.dawnCanvas.height;
+      ctx.clearRect(0, 0, w, h);
+
+      // Sky gradient shifting from dark blood-mist night into warm golden-amber dawn
+      const grad = ctx.createLinearGradient(0, 0, 0, h);
+      const topR = Math.round(18 + dawnP * 28);
+      const topG = Math.round(14 + dawnP * 40);
+      const topB = Math.round(28 + dawnP * 58);
+      const horR = Math.round(45 + dawnP * 165);
+      const horG = Math.round(18 + dawnP * 112);
+      const horB = Math.round(24 + dawnP * 58);
+      grad.addColorStop(0, `rgb(${topR},${topG},${topB})`);
+      grad.addColorStop(0.62, `rgb(${Math.round(topR + 18)},${Math.round(topG + 18)},${Math.round(topB + 14)})`);
+      grad.addColorStop(1, `rgb(${horR},${horG},${horB})`);
+      ctx.fillStyle = grad;
+      ctx.fillRect(0, 0, w, h);
+
+      // Rising dawn sun halo behind horizon
+      const sunY = h * (1.06 - dawnP * 0.28);
+      const sunGrad = ctx.createRadialGradient(w * 0.5, sunY, w * 0.02, w * 0.5, sunY, w * 0.52);
+      sunGrad.addColorStop(0, `rgba(255, 224, 152, ${(0.08 + dawnP * 0.45).toFixed(3)})`);
+      sunGrad.addColorStop(0.4, `rgba(245, 162, 92, ${(0.04 + dawnP * 0.22).toFixed(3)})`);
+      sunGrad.addColorStop(1, 'rgba(245, 162, 92, 0)');
+      ctx.fillStyle = sunGrad;
+      ctx.fillRect(0, 0, w, h);
+
+      // Mist clouds dissolving away as dawn rises
+      const mistRemain = Math.max(0.18, 1 - dawnP * 0.78);
+      for (const c of this.mistClouds) {
+        c.x += c.vx * dt;
+        if (c.x > 1.25) c.x = -0.25;
+        if (c.x < -0.25) c.x = 1.25;
+        const cx = c.x * w;
+        const cy = c.y * h;
+        const cr = c.r * Math.max(w, h);
+        const mg = ctx.createRadialGradient(cx, cy, 0, cx, cy, cr);
+        mg.addColorStop(0, `rgba(220, 212, 204, ${(c.alpha * mistRemain).toFixed(3)})`);
+        mg.addColorStop(1, 'rgba(220, 212, 204, 0)');
+        ctx.fillStyle = mg;
+        ctx.beginPath();
+        ctx.arc(cx, cy, cr, 0, Math.PI * 2);
+        ctx.fill();
+      }
+    }
+
+    this.rafId = requestAnimationFrame((ts) => this._tickDawn(ts));
   }
 
   hide() {
     this.visible = false;
-    this.container.classList.add('hidden');
+    if (this.rafId !== null) {
+      cancelAnimationFrame(this.rafId);
+      this.rafId = null;
+    }
+    if (this.container) {
+      this.container.classList.add('hidden');
+      this.container.innerHTML = '';
+    }
   }
 }

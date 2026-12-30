@@ -114,8 +114,8 @@ export class HudUI {
           <span class="hotbar-slot-count" id="hotbar-drink-cnt">x1</span>
         </div>
         <div class="hotbar-slot">
-          <span class="kbd">Tab</span>
-          <span>Nhật ký</span>
+          <span class="kbd">J / Tab</span>
+          <span>Sổ Manh Mối</span>
           <span class="hotbar-slot-count" id="hotbar-notes-cnt">0</span>
         </div>
         <div class="hotbar-slot">

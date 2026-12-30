@@ -10,7 +10,9 @@ import {
   saveLocalProgress,
 } from '../shop/saveSystem.js';
 import { ShopUI } from '../shop/shopUI.js';
-import { getChapterIntro } from '../puzzles/storyData.js';
+import { getChapterIntro, getChapterTransition } from '../story/storyLore.js';
+import { IntroCinematic } from '../story/introCinematic.js';
+import { ChapterTransitionUI } from '../story/chapterTransitionUI.js';
 import { TitleScreen } from '../ui/titleScreen.js';
 import { LobbyUI } from '../ui/lobbyUI.js';
 import { HudUI } from '../ui/hudUI.js';
@@ -28,6 +30,8 @@ class SilentMistApp {
     this.latestPlayers = [];
     this.discoveredClues = [];
     this.currentShopState = null;
+    this.introPlaying = false;
+    this.lastTransitionLevelShown = 0;
 
     // Load local saved progress & ensure defaults
     const loaded = loadLocalProgress();
@@ -46,23 +50,29 @@ class SilentMistApp {
     this.chatEl = document.getElementById('chat-root');
     this.modalEl = document.getElementById('modal-root');
     this.shopEl = document.getElementById('shop-overlay');
+    this.chapterTransitionEl = document.getElementById('chapter-transition-overlay');
     this.endingEl = document.getElementById('ending-overlay');
+    this.introEl = document.getElementById('intro-overlay');
 
     // Core subsystems
     this.audio = new HorrorAudioEngine();
     this.net = new NetworkClient();
     this.shopUI = new ShopUI(this.shopEl);
     this.endingUI = new EndingUI(this.endingEl);
+    this.introCinematic = new IntroCinematic(this.introEl, this.audio);
+    this.chapterTransitionUI = new ChapterTransitionUI(this.chapterTransitionEl);
 
     // UI Components
     this.titleScreen = new TitleScreen(this.titleEl, {
       onEnter: () => this._enterLobbyFromTitle(),
       onToggleMute: (m) => this._setMuted(m),
+      onReplayIntro: () => this._playStandaloneIntro('title'),
     });
 
     this.lobbyUI = new LobbyUI(this.lobbyEl, {
       onToggleMute: (m) => this._setMuted(m),
       onBackToTitle: () => this._returnToTitle(),
+      onReplayIntro: () => this._playStandaloneIntro('lobby'),
       onNameChange: (name) => {
         this.progress.playerName = name;
         this._persistLocalProgress();
@@ -175,8 +185,13 @@ class SilentMistApp {
     this.puzzleModals.closeAll(false);
     this.shopUI.hide();
     this.shopEl.classList.add('hidden');
+    this.chapterTransitionUI.hide();
     this.endingUI.hide();
     this.canvasContainer.classList.add('hidden');
+    if (name !== 'playing') {
+      this.introPlaying = false;
+      this.introCinematic.stop();
+    }
 
     if (name === 'title') {
       this.engine.clearLevel();
@@ -204,6 +219,37 @@ class SilentMistApp {
   _enterLobbyFromTitle() {
     this.audio.init();
     this._showScreen('lobby');
+  }
+
+  _playStandaloneIntro(returnToScreen) {
+    this.audio.init();
+    this.titleScreen.hide();
+    this.lobbyUI.hide();
+    this.introPlaying = true;
+    this.introCinematic.play({
+      isCoop: false,
+      isHost: true,
+      onSkipRequest: () => this.introCinematic.finish(),
+      onComplete: () => {
+        this.introPlaying = false;
+        this.audio.setAmbientState({ active: false });
+        this._showScreen(returnToScreen || 'lobby');
+      },
+    });
+  }
+
+  _finishIntroIntoGameplay() {
+    if (!this.introPlaying) return;
+    this.introPlaying = false;
+    this.introCinematic.stop();
+    if (this.screen === 'playing') {
+      this.engine.setInputBlocked(false);
+      setTimeout(() => {
+        if (this.screen === 'playing' && !this.hudUI.pauseVisible) {
+          this.engine.requestPointerLock();
+        }
+      }, 60);
+    }
   }
 
   async _returnToTitle() {
@@ -556,8 +602,8 @@ class SilentMistApp {
       this.hudUI.setPointerHintVisible(false);
       this.engine.setInputBlocked(false);
     } else {
-      // If pointer lock was released via ESC (not because a modal/chat/gameover is open), show Pause menu!
-      if (!this.puzzleModals.isOpen() && !this.chatAndPing.isChatOpen() && !this.hudUI.gameOverVisible) {
+      // If pointer lock was released via ESC (not during intro/modal/chat/gameover), show Pause menu!
+      if (!this.introPlaying && !this.puzzleModals.isOpen() && !this.chatAndPing.isChatOpen() && !this.hudUI.gameOverVisible) {
         this.engine.setInputBlocked(true);
         this.hudUI.showPauseMenu();
         this.hudUI.setPointerHintVisible(true);
@@ -636,12 +682,39 @@ class SilentMistApp {
         monster: data.monster,
       });
 
-      // Attempt pointer lock smoothly (user may click canvas if browser requires fresh gesture)
-      setTimeout(() => {
-        if (this.screen === 'playing' && !this.hudUI.pauseVisible) {
-          this.engine.requestPointerLock();
-        }
-      }, 60);
+      if (data.playIntro) {
+        // Launch synced 30s 3D Cinematic Intro on Màn 1!
+        const roomPlayers = this.roomState?.players || data.players || [];
+        const isCoop = roomPlayers.length > 1;
+        const isHost = (this.roomState?.hostId || data.room?.hostId) === this.net.id;
+        this.introPlaying = true;
+        this.engine.setInputBlocked(true);
+        this.engine.exitPointerLock();
+        this.introCinematic.play({
+          isCoop,
+          isHost,
+          onSkipRequest: () => {
+            this.net.sendIntroSkip();
+          },
+          onComplete: () => {
+            if (!isCoop || isHost) {
+              this.net.sendIntroSkip();
+            }
+            this._finishIntroIntoGameplay();
+          },
+        });
+      } else {
+        // Attempt pointer lock smoothly (user may click canvas if browser requires fresh gesture)
+        setTimeout(() => {
+          if (this.screen === 'playing' && !this.hudUI.pauseVisible) {
+            this.engine.requestPointerLock();
+          }
+        }, 60);
+      }
+    });
+
+    this.net.on(SOCKET_EVENTS.INTRO_END, () => {
+      this._finishIntroIntoGameplay();
     });
 
     this.net.on(SOCKET_EVENTS.PLAYERS_SNAPSHOT, (data) => {
@@ -913,16 +986,19 @@ class SilentMistApp {
       });
       this._refreshProgressUI();
 
-      if (this.screen !== 'shop') {
+      const openShopNow = () => {
+        const latestShop = this.currentShopState || shopState;
+        const latestMe = (latestShop?.players || []).find((p) => p.id === this.net.id) || myPlayerState;
+        const latestHost = (latestShop?.hostId || this.roomState?.hostId) === this.net.id;
         this._showScreen('shop');
         this.shopUI.show({
-          levelCompleted: shopState.levelCompleted,
-          nextLevel: shopState.nextLevel,
-          isCampaignComplete: shopState.isCampaignComplete,
-          rewardCoins: shopState.rewardCoins,
-          playerState: myPlayerState,
-          roomState: shopState,
-          isHost,
+          levelCompleted: latestShop.levelCompleted,
+          nextLevel: latestShop.nextLevel,
+          isCampaignComplete: latestShop.isCampaignComplete,
+          rewardCoins: latestShop.rewardCoins,
+          playerState: latestMe,
+          roomState: latestShop,
+          isHost: latestHost,
           onBuy: async (itemId) => {
             const res = await this.net.shopBuy(itemId);
             if (res.ok) {
@@ -941,7 +1017,24 @@ class SilentMistApp {
             }
           },
         });
-      } else {
+      };
+
+      if (this.screen !== 'shop' && !this.chapterTransitionUI.active) {
+        const completedLvl = Number(shopState?.levelCompleted) || 0;
+        const hasTransition = Boolean(getChapterTransition(completedLvl)) && this.lastTransitionLevelShown !== completedLvl;
+        if (hasTransition) {
+          this.lastTransitionLevelShown = completedLvl;
+          this.engine.exitPointerLock();
+          this.engine.clearLevel();
+          this.hudUI.hide();
+          this.chatAndPing.hide();
+          this.puzzleModals.closeAll(false);
+          this.canvasContainer.classList.add('hidden');
+          this.chapterTransitionUI.show(completedLvl, () => openShopNow());
+        } else {
+          openShopNow();
+        }
+      } else if (this.screen === 'shop') {
         this.shopUI.update(myPlayerState, shopState);
       }
     });

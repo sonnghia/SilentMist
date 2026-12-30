@@ -1,10 +1,11 @@
 // 0. Title Screen — Minimalist eerie dark opening with volumetric mist canvas
 
 export class TitleScreen {
-  constructor(container, { onEnter, onToggleMute }) {
+  constructor(container, { onEnter, onToggleMute, onReplayIntro }) {
     this.container = container;
     this.onEnter = onEnter;
     this.onToggleMute = onToggleMute;
+    this.onReplayIntro = onReplayIntro;
     this.muted = false;
     this.rafId = null;
     this.visible = false;
@@ -24,8 +25,11 @@ export class TitleScreen {
       <button type="button" class="title-mute-btn" id="title-mute-btn">🔊 Âm thanh: Bật</button>
       <div class="title-content">
         <div class="title-logo">SILENT MIST</div>
-        <div class="title-tagline">Đừng rời khỏi ánh đèn</div>
-        <button type="button" class="title-enter-btn" id="title-enter-btn">Vào Sảnh Chờ</button>
+        <div class="title-tagline">Dự Án Sương Lặng • Đừng tin giọng nói trong sương</div>
+        <div class="title-actions">
+          <button type="button" class="title-enter-btn" id="title-enter-btn">Vào Sảnh Chờ</button>
+          <button type="button" class="title-intro-btn" id="title-replay-intro-btn">🎬 Xem lại Intro</button>
+        </div>
       </div>
       <div class="title-footer-hint">Kinh dị sinh tồn góc nhìn thứ nhất • Chơi đơn hoặc Co-op 1–4 người</div>
     `;
@@ -33,11 +37,18 @@ export class TitleScreen {
     this.canvas = this.container.querySelector('.title-mist-canvas');
     this.ctx = this.canvas.getContext('2d');
     this.enterBtn = this.container.querySelector('#title-enter-btn');
+    this.replayIntroBtn = this.container.querySelector('#title-replay-intro-btn');
     this.muteBtn = this.container.querySelector('#title-mute-btn');
 
     this.enterBtn.addEventListener('click', () => {
       if (this.onEnter) this.onEnter();
     });
+
+    if (this.replayIntroBtn) {
+      this.replayIntroBtn.addEventListener('click', () => {
+        if (this.onReplayIntro) this.onReplayIntro();
+      });
+    }
 
     this.muteBtn.addEventListener('click', () => {
       this.muted = !this.muted;

@@ -43,6 +43,7 @@ export class NetworkClient {
     const inboundEvents = [
       SOCKET_EVENTS.ROOM_STATE,
       SOCKET_EVENTS.GAME_INIT,
+      SOCKET_EVENTS.INTRO_END,
       SOCKET_EVENTS.PLAYERS_SNAPSHOT,
       SOCKET_EVENTS.MONSTER_SNAPSHOT,
       SOCKET_EVENTS.WORLD_STATE,
@@ -147,6 +148,10 @@ export class NetworkClient {
 
   startGame() {
     return this._emitAck(SOCKET_EVENTS.START_GAME, {});
+  }
+
+  sendIntroSkip() {
+    return this._emitAck(SOCKET_EVENTS.INTRO_SKIP, {});
   }
 
   retryLevel() {

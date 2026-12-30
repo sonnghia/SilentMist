@@ -119,11 +119,11 @@ export class PuzzleModals {
     this.journalBackdrop.innerHTML = `
       <div class="modal-card wide">
         <div class="modal-header">
-          <div class="modal-title">Nhật Ký &amp; Manh Mối</div>
-          <button type="button" class="btn btn-ghost btn-sm" id="journal-close-btn">Đóng [Tab / ESC]</button>
+          <div class="modal-title">📓 Sổ Tay Manh Mối — Dự Án Sương Lặng</div>
+          <button type="button" class="btn btn-ghost btn-sm" id="journal-close-btn">Đóng [J / Tab / ESC]</button>
         </div>
         <div class="tabs-bar">
-          <button type="button" class="tab-btn active" id="journal-tab-notes">Ghi Chú Cốt Truyện</button>
+          <button type="button" class="tab-btn active" id="journal-tab-notes">Hồ Sơ &amp; Tài Liệu Đã Nhặt</button>
           <button type="button" class="tab-btn" id="journal-tab-clues">Manh Mối &amp; Vật Phẩm</button>
         </div>
         <div class="journal-scroll" id="journal-content"></div>
@@ -467,17 +467,23 @@ export class PuzzleModals {
       if (notes.length === 0) {
         this.journalContent.innerHTML = `
           <div style="padding:26px;text-align:center;color:var(--text-muted);font-size:13px;">
-            Bạn chưa nhặt được ghi chú cốt truyện nào trong màn này.<br/>Hãy tìm những tờ giấy phát sáng nhẹ trong các căn phòng!
+            Sổ Tay Manh Mối chưa có tài liệu nào.<br/>Hãy tìm các mẩu giấy &amp; hồ sơ mật phát sáng nhẹ trong các phòng để ghép nối bí mật "Dự Án Sương Lặng"!
           </div>
         `;
       } else {
-        this.journalContent.innerHTML = notes.map((n) => `
-          <div class="note-paper" style="padding:14px;">
-            <h3 style="font-size:16px;">${escapeHtml(n.title)}</h3>
-            <div class="note-author">${escapeHtml(n.author || 'Không rõ')}</div>
-            <div class="note-body" style="font-size:13px;">${escapeHtml(n.body)}</div>
-          </div>
-        `).join('');
+        this.journalContent.innerHTML = notes.map((n) => {
+          const tag = [n.code || 'TÀI LIỆU', n.chapter ? `CHƯƠNG ${n.chapter}` : '', n.level ? `MÀN ${n.level}` : '']
+            .filter(Boolean)
+            .join(' • ');
+          return `
+            <div class="note-paper" style="padding:14px;">
+              <div style="font-size:11px;letter-spacing:0.1em;color:#d6b26e;font-weight:700;margin-bottom:4px;">${escapeHtml(tag)}</div>
+              <h3 style="font-size:16px;">${escapeHtml(n.title)}</h3>
+              <div class="note-author">${escapeHtml(n.author || 'Hồ sơ Dự Án Sương Lặng')}</div>
+              <div class="note-body" style="font-size:13px;">${escapeHtml(n.body)}</div>
+            </div>
+          `;
+        }).join('');
       }
     } else {
       const inv = data.inventory || {};

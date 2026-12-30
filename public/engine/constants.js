@@ -61,9 +61,9 @@ export const CHARACTER_IDS = Object.keys(CHARACTERS);
 export const CHAPTERS = [
   {
     chapter: 1,
-    name: 'Chương 1: Trường Học Bỏ Hoang',
+    name: 'Chương 1: Dư Âm Lớp Học — Trường Học Bỏ Hoang',
     shortName: 'Trường Học Bỏ Hoang',
-    subtitle: 'Tìm dấu vết của Nam trong ngôi trường bị phong tỏa suốt 12 năm',
+    subtitle: 'Lần theo tin nhắn 02:14 và dấu vết máy quay của Huy tại ngôi trường bị đóng cửa năm 1994',
     monsterName: 'Bóng Đen Hành Lang',
     monsterType: 'shadow',
     fogColor: 0x2a303c,
@@ -131,7 +131,7 @@ export const CHAPTERS = [
     chapter: 5,
     name: 'Chương 5: Nhà Cổ & Rừng Sương Mù',
     shortName: 'Nhà Cổ & Rừng Sương Mù',
-    subtitle: 'Căn nhà cổ nhiều gian nằm giữa rừng sương mù dày đặc — nơi khởi nguồn lời nguyền',
+    subtitle: 'Căn nhà cổ nhiều gian giữa rừng sương — nơi Huy bị giam giữ trong Lõi Phong Ấn',
     monsterName: 'Thực Thể Rừng Sương',
     monsterType: 'mist_entity',
     fogColor: 0x2a2f3d,
@@ -336,6 +336,8 @@ export const SOCKET_EVENTS = {
   SET_START_LEVEL: 'room:setStartLevel',
   APPLY_SAVE_CODE: 'room:applySaveCode',
   START_GAME: 'game:start',
+  INTRO_SKIP: 'game:introSkip',
+  INTRO_END: 'game:introEnd',
   RETRY_LEVEL: 'game:retryLevel',
   NEXT_LEVEL: 'game:nextLevel',
 

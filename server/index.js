@@ -176,6 +176,15 @@ io.on('connection', (socket) => {
   );
 
   socket.on(
+    SOCKET_EVENTS.INTRO_SKIP,
+    safeHandle((_payload, ack) => {
+      const room = roomManager.getRoomBySocket(socket.id);
+      if (!room?.session) return respond(ack, { ok: false, error: 'Chưa có màn chơi đang hoạt động.' });
+      respond(ack, room.session.handleIntroSkip(socket.id));
+    })
+  );
+
+  socket.on(
     SOCKET_EVENTS.RETRY_LEVEL,
     safeHandle((_payload, ack) => {
       const res = roomManager.retryLevel(socket.id, io);

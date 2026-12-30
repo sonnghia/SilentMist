@@ -79,6 +79,7 @@ class Room {
       monsterStuns: 0,
       perPlayer: new Map(),
     };
+    this.collectedNotes = [];
     this.ensurePlayerStats(hostMember);
   }
 
@@ -172,11 +173,11 @@ class Room {
       totalDurationSec,
       epilogue: {
         title: 'BÌNH MINH TRÊN RỪNG SƯƠNG MÙ',
-        subtitle: 'Phong ấn 50 màn đã bị phá vỡ — Lời nguyền Silent Mist chấm dứt',
+        subtitle: 'Phong ấn 50 màn đã tan vỡ — Giải cứu thành công Huy và chấm dứt Dự Án Sương Lặng!',
         paragraphs: [
-          'Khi mảnh cổ vật cuối cùng khớp vào bệ thờ đá cổ và cánh cổng chính mở toang, màn sương đỏ thẫm của Đêm Tận tan rã dưới những tia nắng bình minh đầu tiên xuyên qua tán rừng chết.',
-          'Bên ngoài cổng gỗ mục nát, nhóm bạn tìm thấy Nam vẫn còn tỉnh táo sau nhiều ngày bị giam cầm giữa ranh giới sương mù. Tiếng rít của Thực Thể Rừng Sương và Bóng Đen Hành Lang lịm tắt hoàn toàn khi ánh mặt trời tràn ngập khu nhà cổ.',
-          'Từ ngôi trường trung học bỏ hoang, tầng hầm bệnh viện thập niên 90, khu chung cư đầy tiếng gọi giả dạng cho đến hầm mỏ tăm tối — cả đội đã sống sót đi đến tận cùng cơn ác mộng.',
+          'Khi mảnh cổ vật cuối cùng khớp vào Bệ Thờ Đá cổ và Cánh Cổng Chính mở toang, màn sương đỏ thẫm của Đêm Tận tan rã dưới những tia nắng bình minh đầu tiên xuyên qua tán rừng chết.',
+          'Thực Thể Rừng Sương và Bóng Đen Hành Lang gầm lên lần cuối trước khi tan biến vĩnh viễn theo mạch sương cổ bị niêm phong. Ngay phía sau lõi phong ấn đã vỡ vụn, Huy loạng choạng bước ra — vẫn còn sống sau đêm kinh hoàng bị giam cầm làm mồi nhử.',
+          'Từ tin nhắn cầu cứu lúc 02:14 sáng đến hành trình xuyên qua Trường Học 1994, Bệnh Viện Ngầm, Chung Cư Hoang, Hầm Mỏ và Căn Nhà Cổ — Minh, Linh, Khoa, An và Huy đã thoát khỏi cơn ác mộng mà không bỏ lại một ai phía sau.',
         ],
       },
       teamStats: {
