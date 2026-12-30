@@ -356,6 +356,7 @@ export const SOCKET_EVENTS = {
   EXIT_REACH: 'world:exitReach',
   NOISE_EVENT: 'world:noise',
   FLASHLIGHT_HIT_MONSTER: 'monster:flashlightHit',
+  SNATCHER_SPOTTED: 'snatcher:spotted',
   MONSTER_AUDIO_CUE: 'monster:audioCue',
 
   // Revive & health

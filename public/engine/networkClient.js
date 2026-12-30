@@ -209,6 +209,12 @@ export class NetworkClient {
     }
   }
 
+  sendSnatcherSpotted(monsterId = 'snatcher') {
+    if (this.socket && this.connected) {
+      this.socket.emit(SOCKET_EVENTS.SNATCHER_SPOTTED, { monsterId });
+    }
+  }
+
   sendReviveProgress(targetId, active = true) {
     if (this.socket && this.connected) {
       this.socket.emit(SOCKET_EVENTS.REVIVE_PROGRESS, { targetId, active });

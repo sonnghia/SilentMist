@@ -280,6 +280,13 @@ io.on('connection', (socket) => {
     }
   });
 
+  socket.on(SOCKET_EVENTS.SNATCHER_SPOTTED, (payload) => {
+    const room = roomManager.getRoomBySocket(socket.id);
+    if (room?.session) {
+      room.session.handleSnatcherSpotted(socket.id, payload);
+    }
+  });
+
   socket.on(SOCKET_EVENTS.REVIVE_PROGRESS, (payload) => {
     const room = roomManager.getRoomBySocket(socket.id);
     if (room?.session) {

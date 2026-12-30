@@ -677,8 +677,15 @@ export class GameSession {
     });
 
     this.emitSystemChat(
-      `🟣 ${player.name} vừa bị Kẻ Kéo Bóng kéo vào màn sương! Hãy dùng phím G (Ping) để tìm lại nhau!`
+      `🟣 ${player.name} vừa nhìn thấy và bị Kẻ Kéo Bóng kéo vào màn sương! Hãy dùng phím G (Ping) để tìm lại nhau!`
     );
+  }
+
+  handleSnatcherSpotted(socketId) {
+    if (this.phase !== 'playing' || this.introActive || !this.snatcher) return;
+    const player = this.players.get(socketId);
+    if (!player || player.state !== 'alive') return;
+    this.snatcher.triggerSnatcherSightAbduct(player, this.doors, Date.now());
   }
 
   handleMonsterCatch(playerId, monsterPos) {

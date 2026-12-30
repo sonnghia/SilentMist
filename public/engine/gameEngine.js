@@ -147,7 +147,9 @@ export class GameEngine {
     this.flashlightHitTimer = 0;
     this.jumpscareTimer = 0;
     this.jumpscareAfterState = 'downed';
-    this.abductState = null; // { phase: 'jumpscare'|'fade'|'daze', timer, teleportPos, monsterId, monsterPos }
+    this.abductState = null; // { phase: 'jumpscare'|'fade'|'daze', timer, teleportPos, monsterId, monsterPos, startPos }
+    this.snatcherLookTimer = 0;
+    this.snatcherSpotSent = false;
 
     // Reusable math helpers
     this._camDir = new THREE.Vector3();
@@ -267,6 +269,8 @@ export class GameEngine {
     this.jumpscareTimer = 0;
     this.jumpscareMonsterId = null;
     this.abductState = null;
+    this.snatcherLookTimer = 0;
+    this.snatcherSpotSent = false;
     this.hudUI.setJumpscareActive(false);
     this.hudUI.setAbductionVisual('none');
     this.hudUI.setLockerMode(false);
@@ -648,21 +652,27 @@ export class GameEngine {
    */
   triggerLocalAbduction(monsterPos, teleportPos, monsterId = 'snatcher') {
     if (this.jumpscareTimer > 0) return; // Don't override lethal jumpscare
+    const entry = this.monsterModels.get(monsterId || 'snatcher');
+    const startPos = entry
+      ? entry.pos.clone()
+      : monsterPos
+        ? new THREE.Vector3(monsterPos.x, monsterPos.y || 0, monsterPos.z)
+        : this.camera.position.clone().addScaledVector(this._camDir, 4.0);
+
     this.abductState = {
       phase: 'jumpscare',
       timer: 1.2,
+      elapsed: 0,
       teleportPos: teleportPos || { x: this.controller.position.x, y: 0, z: this.controller.position.z, yaw: this.controller.yaw },
       monsterId: monsterId || 'snatcher',
       monsterPos: monsterPos || null,
+      startPos,
     };
+    this.snatcherLookTimer = 0;
+    this.snatcherSpotSent = true;
     this.hudUI.setAbductionVisual('jumpscare');
     if (this.audio && typeof this.audio.playSnatcherAbduct === 'function') {
       this.audio.playSnatcherAbduct();
-    }
-    const entry = this.monsterModels.get(monsterId || 'snatcher');
-    if (entry && monsterPos) {
-      entry.pos.set(monsterPos.x, monsterPos.y || 0, monsterPos.z);
-      entry.targetPos.copy(entry.pos);
     }
   }
 
@@ -670,34 +680,47 @@ export class GameEngine {
     const ab = this.abductState;
     if (!ab) return;
     ab.timer -= dt;
+    ab.elapsed = (ab.elapsed || 0) + dt;
 
     if (ab.phase === 'jumpscare') {
-      // Lock camera directly onto Kẻ Kéo Bóng's swirling purple vortex face + violent shake
+      // Lunge Kẻ Kéo Bóng rapidly straight up in front of the player's face in 0.18s, then lock & shake violently!
       const entry = this.monsterModels.get(ab.monsterId);
+      const camPos = this.camera.position;
+      this.camera.getWorldDirection(this._camDir);
+      const horizDir = new THREE.Vector3(this._camDir.x, 0, this._camDir.z);
+      if (horizDir.lengthSq() < 0.001) horizDir.set(0, 0, -1);
+      horizDir.normalize();
+
+      const lungeGoal = new THREE.Vector3(
+        camPos.x + horizDir.x * 0.92,
+        0,
+        camPos.z + horizDir.z * 0.92
+      );
+      const lungeT = Math.min(1, ab.elapsed / 0.18);
+      const easeOut = 1 - (1 - lungeT) * (1 - lungeT);
+
       if (entry && entry.model) {
         entry.model.group.visible = true;
+        entry.pos.lerpVectors(ab.startPos, lungeGoal, easeOut);
+        entry.targetPos.copy(entry.pos);
+        entry.yaw = Math.atan2(camPos.x - entry.pos.x, camPos.z - entry.pos.z);
+        entry.model.group.position.copy(entry.pos);
+        entry.model.group.rotation.y = entry.yaw;
         entry.model.eyeWorldPos(this._monsterEyePos);
-      } else if (ab.monsterPos) {
-        this._monsterEyePos.set(ab.monsterPos.x, 1.78, ab.monsterPos.z);
       } else {
-        this._monsterEyePos.set(this.controller.position.x, 1.78, this.controller.position.z - 1.2);
+        this._monsterEyePos.set(lungeGoal.x, 1.76, lungeGoal.z);
       }
 
-      const dir = new THREE.Vector3().subVectors(this.camera.position, this._monsterEyePos);
-      dir.y = 0;
-      if (dir.lengthSq() < 0.001) dir.set(0, 0, 1);
-      dir.normalize();
-
-      const shake = Math.max(0.03, (ab.timer / 1.2) * 0.13);
+      const shake = Math.max(0.03, (ab.timer / 1.2) * 0.14);
       this.camera.position.set(
-        this._monsterEyePos.x + dir.x * 0.88 + (Math.random() - 0.5) * shake,
-        this._monsterEyePos.y - 0.05 + (Math.random() - 0.5) * shake,
-        this._monsterEyePos.z + dir.z * 0.88 + (Math.random() - 0.5) * shake
+        this.controller.position.x + (Math.random() - 0.5) * shake,
+        PLAYER_EYE_HEIGHT + (Math.random() - 0.5) * shake,
+        this.controller.position.z + (Math.random() - 0.5) * shake
       );
       this.camera.lookAt(
-        this._monsterEyePos.x + (Math.random() - 0.5) * shake * 0.6,
-        this._monsterEyePos.y + (Math.random() - 0.5) * shake * 0.6,
-        this._monsterEyePos.z + (Math.random() - 0.5) * shake * 0.6
+        this._monsterEyePos.x + (Math.random() - 0.5) * shake * 0.65,
+        this._monsterEyePos.y + (Math.random() - 0.5) * shake * 0.65,
+        this._monsterEyePos.z + (Math.random() - 0.5) * shake * 0.65
       );
 
       if (ab.timer <= 0) {
@@ -734,6 +757,76 @@ export class GameEngine {
       if (ab.timer <= 0) {
         this.hudUI.setAbductionVisual('none');
         this.abductState = null;
+        this.snatcherSpotSent = false;
+      }
+    }
+  }
+
+  _checkSnatcherLineOfSight(dt, colliders, jumpscareActive) {
+    if (jumpscareActive || this.abductState || this.controller.playerState !== 'alive' || this.controller.inputBlocked) {
+      this.snatcherLookTimer = 0;
+      return;
+    }
+
+    const entry = this.monsterModels.get('snatcher');
+    const mData = entry?.data;
+    if (!entry || !mData || mData.hidden || mData.state !== 'lurk') {
+      this.snatcherLookTimer = 0;
+      this.snatcherSpotSent = false;
+      return;
+    }
+
+    entry.model.eyeWorldPos(this._monsterEyePos);
+    this._toMonster.subVectors(this._monsterEyePos, this.camera.position);
+    const dist = this._toMonster.length();
+
+    // Check distance <= 16m and angle from camera center < 30 degrees (cos(30°) ≈ 0.866)
+    if (dist < 0.25 || dist > 16.0) {
+      this.snatcherLookTimer = Math.max(0, this.snatcherLookTimer - dt * 2.5);
+      return;
+    }
+
+    const dir = this._toMonster.clone().divideScalar(dist);
+    const dot = this._camDir.dot(dir);
+    if (dot < 0.866) {
+      this.snatcherLookTimer = Math.max(0, this.snatcherLookTimer - dt * 2.5);
+      return;
+    }
+
+    // 1) Fast 2D wall/closed-door AABB occlusion check
+    const ax = this.camera.position.x;
+    const az = this.camera.position.z;
+    const bx = entry.pos.x;
+    const bz = entry.pos.z;
+    for (let i = 0; i < colliders.length; i++) {
+      if (segmentIntersectsAABB(ax, az, bx, bz, colliders[i])) {
+        this.snatcherLookTimer = Math.max(0, this.snatcherLookTimer - dt * 2.5);
+        return;
+      }
+    }
+
+    // 2) Full 3D Three.js Raycaster occlusion check against world geometry (walls, pillars, props, closed doors)
+    if (this.worldView?.group) {
+      this._raycaster.set(this.camera.position, dir);
+      this._raycaster.near = 0.15;
+      this._raycaster.far = Math.max(0.2, dist - 0.35);
+      const hits = this._raycaster.intersectObjects(this.worldView.group.children, true);
+      for (let i = 0; i < hits.length; i++) {
+        const obj = hits[i].object;
+        // Ignore transparent glow halos / sprites / steam puffs — only solid meshes block sight
+        if (obj && obj.isMesh && obj.visible && (!obj.material || !obj.material.transparent)) {
+          this.snatcherLookTimer = Math.max(0, this.snatcherLookTimer - dt * 2.5);
+          return;
+        }
+      }
+    }
+
+    // Clear unobstructed direct Line of Sight! Maintain for 0.28s to prevent corner-clip false triggers
+    this.snatcherLookTimer += dt;
+    if (this.snatcherLookTimer >= 0.28 && !this.snatcherSpotSent) {
+      this.snatcherSpotSent = true;
+      if (this.cb.onSnatcherSpotted) {
+        this.cb.onSnatcherSpotted(entry.id);
       }
     }
   }
@@ -1119,6 +1212,9 @@ export class GameEngine {
       }
     }
     this.hudUI.updateThreatIndicators(threats, jumpscareActive || this.controller.playerState === 'dead');
+    // 5c. Kẻ Kéo Bóng (Snatcher) Direct Line-of-Sight Raycaster Check (<30°, <=16m, 0.28s hold, zero wall penetration)
+    this._checkSnatcherLineOfSight(dt, colliders, jumpscareActive);
+
     const hitEntry = this._findFlashlightHitMonster(flashlightActive, flashStats, colliders);
     const shiningAtFace = Boolean(hitEntry);
     this.controller.shiningMonsterFace = shiningAtFace;

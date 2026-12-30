@@ -133,6 +133,7 @@ class SilentMistApp {
         onNoise: (kind, pos, radius) => this.net.sendNoise(kind, pos, radius),
         onFlashlightHitMonster: (active, intensity, monsterId) =>
           this.net.sendFlashlightHitMonster(active, intensity, monsterId),
+        onSnatcherSpotted: (monsterId) => this.net.sendSnatcherSpotted(monsterId),
         onSendPlayerUpdate: (snap) => this.net.sendPlayerUpdate(snap),
         onUseConsumable: (itemId) => this._handleUseConsumable(itemId),
         onOpenJournal: () => this._openJournal(),

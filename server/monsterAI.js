@@ -10,8 +10,12 @@ const JUMPSCARE_LOCK_SEC = 0.95;
 const CATCH_COOLDOWN_SEC = 4.5;
 const INITIAL_GRACE_SEC = 5.5;
 const FLASHLIGHT_HIT_TIMEOUT_MS = 260;
-const SNATCHER_COOLDOWN_SEC = 50.0;
-const SNATCHER_TOUCH_DIST = 1.38;
+const SNATCHER_COOLDOWN_MIN_SEC = 150.0;
+const SNATCHER_COOLDOWN_MAX_SEC = 210.0;
+const SNATCHER_INITIAL_MIN_SEC = 65.0;
+const SNATCHER_INITIAL_MAX_SEC = 115.0;
+const SNATCHER_LIFETIME_SEC = 25.0;
+const SNATCHER_SIGHT_MAX_DIST = 16.5;
 
 const MIMIC_LURE_PHRASES = [
   'Ở đây này...',
@@ -179,20 +183,20 @@ export class MonsterAI {
     this.blinkTimer = 0;
     this.blinkAlpha = 1.0;
 
-    // Secondary Abduction Monster: "Kẻ Kéo Bóng" (snatcher) — non-lethal, 50s cooldown after abducting
+    // Secondary Abduction Monster: "Kẻ Kéo Bóng" (snatcher) — rare sight-triggered lurker (150–210s cooldown, 25s lifetime)
     this.snatcherCooldown = 0;
+    this.snatcherActiveTimer = 0;
     if (this.monsterType === 'snatcher') {
-      this.patrolSpeed *= 0.96;
-      this.chaseSpeed *= 0.92;
       const initDelay =
         Number.isFinite(options.initialCooldownSec)
           ? options.initialCooldownSec
-          : 10 + Math.random() * 8;
+          : SNATCHER_INITIAL_MIN_SEC + Math.random() * (SNATCHER_INITIAL_MAX_SEC - SNATCHER_INITIAL_MIN_SEC);
       if (initDelay > 0) {
         this.state = 'hidden';
         this.snatcherCooldown = initDelay;
       } else {
-        this.state = 'patrol';
+        this.state = 'lurk';
+        this.snatcherActiveTimer = SNATCHER_LIFETIME_SEC;
       }
       this.graceTimer = 0;
     }
@@ -1054,102 +1058,150 @@ export class MonsterAI {
     });
   }
 
+  randomSnatcherCooldown() {
+    return SNATCHER_COOLDOWN_MIN_SEC + Math.random() * (SNATCHER_COOLDOWN_MAX_SEC - SNATCHER_COOLDOWN_MIN_SEC);
+  }
+
+  pickSnatcherAmbushWaypoint(players, doorsMap) {
+    if (this.waypoints.length === 0) return null;
+    const alive = [];
+    for (const p of players.values()) {
+      if (p && p.state === 'alive') alive.push(p);
+    }
+
+    let bestWp = null;
+    let bestScore = -Infinity;
+    for (const wp of this.waypoints) {
+      let minD = Infinity;
+      let visibleNow = false;
+      for (const p of alive) {
+        const d = dist2D(wp.x, wp.z, p.x, p.z);
+        if (d < minD) minD = d;
+        if (d < 12 && this.hasLineOfSight(p.x, p.z, wp.x, wp.z, doorsMap)) {
+          visibleNow = true;
+        }
+      }
+      // Prefer shadowy corners/rooms/hallway turns 8.5m..20m away, NOT popping directly in front of player's eyes
+      let score = Math.random() * 6;
+      if (minD >= 8.5 && minD <= 20.0) score += 20;
+      else if (minD < 6.0) score -= 40;
+      else score += Math.max(0, 14 - Math.abs(minD - 14));
+      if (visibleNow) score -= 18;
+      if (score > bestScore) {
+        bestScore = score;
+        bestWp = wp;
+      }
+    }
+    return bestWp || this.waypoints[Math.floor(Math.random() * this.waypoints.length)];
+  }
+
+  triggerSnatcherSightAbduct(player, doorsMap, nowMs = Date.now()) {
+    if (this.monsterType !== 'snatcher') return false;
+    if (this.state !== 'lurk') return false;
+    if (!player || player.state !== 'alive') return false;
+    if (player.invulnerableUntil && player.invulnerableUntil > nowMs) return false;
+
+    const d = dist2D(this.x, this.z, player.x, player.z);
+    if (d > SNATCHER_SIGHT_MAX_DIST) return false;
+    if (!this.hasLineOfSight(player.x, player.z, this.x, this.z, doorsMap)) return false;
+
+    // Confirmed direct sight line (no wall/door obstruction) -> lunge & abduct!
+    this.state = 'vanish';
+    this.stateTimer = 0.65;
+    this.speed = 0;
+    this.yaw = Math.atan2(player.x - this.x, player.z - this.z);
+    this.targetPlayerId = null;
+
+    if (typeof this.callbacks.onAbductPlayer === 'function') {
+      this.callbacks.onAbductPlayer(player.id, {
+        monsterId: this.id,
+        monsterType: 'snatcher',
+        x: this.x,
+        y: this.y,
+        z: this.z,
+      });
+    }
+    return true;
+  }
+
   updateSnatcher(dt, players, doorsMap, nowMs) {
-    // 50s hidden cooldown after vanishing
+    // Long rare cooldown (150–210s) while hidden between appearances (~2–3x per 15-min level)
     if (this.state === 'hidden') {
       this.speed = 0;
       this.snatcherCooldown -= dt;
       if (this.snatcherCooldown <= 0) {
-        // Re-emerge at a distant valid walkable waypoint away from players
-        this.pickRetreatWaypoint(players, 14);
-        const targetIdx = this.path.length > 0 ? this.path[this.path.length - 1] : this.findNearestWaypointIndex(this.x, this.z);
-        const wp = this.waypoints[targetIdx];
+        const wp = this.pickSnatcherAmbushWaypoint(players, doorsMap);
         if (wp) {
           this.x = wp.x;
           this.z = wp.z;
         }
-        this.state = 'patrol';
-        this.path = [];
-        this.pathCursor = 0;
-        this.pickPatrolWaypoint(players);
+        // Face nearest living player silently from the corner/room
+        let nearest = null;
+        let minD = Infinity;
+        for (const p of players.values()) {
+          if (p && p.state === 'alive') {
+            const d = dist2D(this.x, this.z, p.x, p.z);
+            if (d < minD) {
+              minD = d;
+              nearest = p;
+            }
+          }
+        }
+        if (nearest) {
+          this.yaw = Math.atan2(nearest.x - this.x, nearest.z - this.z);
+        }
+        this.state = 'lurk';
+        this.snatcherActiveTimer = SNATCHER_LIFETIME_SEC;
       }
       return;
     }
 
-    // Brief dissolve animation into purple smoke right after abducting a player
+    // Dissolve into mist after abducting OR timing out -> enter 150–210s cooldown
     if (this.state === 'vanish') {
       this.speed = 0;
       this.stateTimer -= dt;
       if (this.stateTimer <= 0) {
         this.state = 'hidden';
-        this.snatcherCooldown = SNATCHER_COOLDOWN_SEC;
+        this.snatcherCooldown = this.randomSnatcherCooldown();
+        this.snatcherActiveTimer = 0;
         this.targetPlayerId = null;
-        this.path = [];
-        this.pathCursor = 0;
       }
       return;
     }
 
-    // Find nearest exposed alive player (never targets downed, dead, hiding, or invulnerable players)
-    let bestPlayer = null;
-    let bestDist = Infinity;
+    // Lurk silently in place (NO continuous chasing, NO touch kill) — wait up to 25s to be spotted!
+    this.speed = 0;
+    this.snatcherActiveTimer -= dt;
+
+    // Gently turn toward closest player while standing still in the shadows
+    let nearest = null;
+    let minD = Infinity;
     for (const p of players.values()) {
-      if (!p || p.state !== 'alive') continue;
-      if (p.invulnerableUntil && p.invulnerableUntil > nowMs) continue;
-      const d = dist2D(this.x, this.z, p.x, p.z);
-      if (d < bestDist) {
-        bestDist = d;
-        bestPlayer = p;
+      if (p && p.state === 'alive') {
+        const d = dist2D(this.x, this.z, p.x, p.z);
+        if (d < minD) {
+          minD = d;
+          nearest = p;
+        }
       }
     }
-
-    if (!bestPlayer) {
-      this.state = 'patrol';
-      if (this.path.length === 0 || this.pathCursor >= this.path.length) {
-        this.pickPatrolWaypoint(players);
-      }
-      this.followPath(this.patrolSpeed, dt, doorsMap);
-      return;
+    if (nearest) {
+      const targetYaw = Math.atan2(nearest.x - this.x, nearest.z - this.z);
+      const diff = normalizeAngle(targetYaw - this.yaw);
+      this.yaw = normalizeAngle(this.yaw + diff * Math.min(1, dt * 3.5));
     }
 
-    // Touch player -> non-lethal Abduction Jumpscare + Teleport + 50s vanish cooldown!
-    if (bestDist <= SNATCHER_TOUCH_DIST) {
+    // If nobody sees it within 25s, quietly dissolve back into the mist & enter 150–210s cooldown
+    if (this.snatcherActiveTimer <= 0) {
+      this.emitAudioCue({
+        kind: 'snatcher_vanish',
+        x: Number(this.x.toFixed(3)),
+        y: 1.2,
+        z: Number(this.z.toFixed(3)),
+      });
       this.state = 'vanish';
       this.stateTimer = 0.65;
-      this.speed = 0;
-      this.yaw = Math.atan2(bestPlayer.x - this.x, bestPlayer.z - this.z);
-      this.targetPlayerId = null;
-      if (typeof this.callbacks.onAbductPlayer === 'function') {
-        this.callbacks.onAbductPlayer(bestPlayer.id, {
-          monsterId: this.id,
-          monsterType: 'snatcher',
-          x: this.x,
-          y: this.y,
-          z: this.z,
-        });
-      }
-      return;
     }
-
-    // Quietly stalk toward player (switches to chase posture when within 18m)
-    this.targetPlayerId = bestPlayer.id;
-    this.state = bestDist <= 18.0 ? 'chase' : 'patrol';
-    const moveSpeed = this.state === 'chase' ? this.chaseSpeed : this.patrolSpeed * 1.1;
-
-    if (this.repathTimer <= 0 || this.pathCursor >= this.path.length) {
-      this.setPathToPoint(bestPlayer.x, bestPlayer.z);
-      this.repathTimer = 0.75;
-    }
-    const canSee = bestDist < 12 && this.hasLineOfSight(this.x, this.z, bestPlayer.x, bestPlayer.z, doorsMap);
-    if (canSee) {
-      this.moveTowards(bestPlayer.x, bestPlayer.z, moveSpeed, dt, doorsMap);
-    } else {
-      const done = this.followPath(moveSpeed, dt, doorsMap);
-      if (done) {
-        this.moveTowards(bestPlayer.x, bestPlayer.z, moveSpeed, dt, doorsMap);
-      }
-    }
-    this.checkStuck(dt, players);
   }
 
   update(dt, players, doorsMap, nowMs = Date.now()) {
