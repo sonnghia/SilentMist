@@ -711,21 +711,14 @@ select:focus {
   50% { opacity: 0.92; }
 }
 
-/* Locker Slatted View Overlay */
+/* Locker Slatted View Overlay — crystal-clear center so real 3D open locker slats show the corridor clearly */
 #locker-overlay {
   position: fixed;
   inset: 0;
   z-index: 12;
   pointer-events: none;
   background:
-    radial-gradient(ellipse at center, transparent 22%, rgba(2, 4, 6, 0.96) 76%),
-    repeating-linear-gradient(
-      180deg,
-      rgba(5, 8, 12, 0.96) 0px,
-      rgba(5, 8, 12, 0.96) 24px,
-      rgba(15, 22, 28, 0.14) 24px,
-      rgba(15, 22, 28, 0.14) 44px
-    );
+    radial-gradient(ellipse at center, transparent 48%, rgba(2, 4, 6, 0.58) 84%, rgba(2, 4, 6, 0.92) 100%);
 }
 
 .locker-banner {
@@ -742,39 +735,88 @@ select:focus {
   letter-spacing: 0.04em;
 }
 
-/* Jumpscare Overlay */
+/* Jumpscare Overlay — pulsing blood-vein border + strobe vignette + grain */
 #jumpscare-overlay {
   position: fixed;
   inset: 0;
   z-index: 35;
   pointer-events: none;
   background:
-    radial-gradient(circle at center, rgba(210, 20, 35, 0.28) 0%, rgba(160, 5, 18, 0.85) 68%, rgba(20, 0, 4, 0.96) 100%);
+    radial-gradient(circle at center, rgba(220, 15, 28, 0.16) 0%, rgba(165, 6, 18, 0.62) 62%, rgba(26, 0, 4, 0.95) 100%),
+    repeating-linear-gradient(
+      0deg,
+      rgba(0, 0, 0, 0.14) 0px,
+      rgba(0, 0, 0, 0.14) 2px,
+      transparent 2px,
+      transparent 5px
+    );
+  box-shadow:
+    inset 0 0 95px 38px rgba(210, 10, 24, 0.85),
+    inset 0 0 32px 12px rgba(255, 36, 48, 0.7);
   display: flex;
   align-items: center;
   justify-content: center;
 }
 
 #jumpscare-overlay.active {
-  animation: jumpscareFlash 0.14s steps(2) infinite;
+  animation: jumpscareFlash 0.11s steps(2) infinite, bloodVeinPulse 0.24s ease-in-out infinite;
+}
+
+#jumpscare-blood-canvas {
+  position: fixed;
+  inset: 0;
+  width: 100vw;
+  height: 100vh;
+  z-index: 36;
+  pointer-events: none;
 }
 
 .jumpscare-shake {
-  animation: jumpscareShake 0.08s linear infinite;
+  animation: jumpscareShake 0.065s linear infinite;
+}
+
+/* Chromatic aberration / RGB split + harsh horror distortion on the 3D WebGL canvas */
+.jumpscare-chromatic canvas {
+  animation: jumpscareChromatic 0.09s steps(2) infinite;
 }
 
 @keyframes jumpscareFlash {
-  0% { opacity: 0.95; filter: contrast(1.4); }
-  50% { opacity: 0.55; filter: contrast(1.1); }
-  100% { opacity: 1; filter: contrast(1.6); }
+  0% { opacity: 0.98; filter: contrast(1.55) saturate(1.4); }
+  50% { opacity: 0.52; filter: contrast(1.15); }
+  100% { opacity: 1; filter: contrast(1.75) saturate(1.65); }
+}
+
+@keyframes bloodVeinPulse {
+  0%, 100% {
+    box-shadow:
+      inset 0 0 90px 34px rgba(190, 8, 22, 0.82),
+      inset 0 0 28px 10px rgba(255, 30, 44, 0.65);
+  }
+  50% {
+    box-shadow:
+      inset 0 0 135px 54px rgba(235, 12, 28, 0.96),
+      inset 0 0 46px 18px rgba(255, 60, 72, 0.88);
+  }
+}
+
+@keyframes jumpscareChromatic {
+  0% {
+    filter: contrast(1.48) saturate(1.65) drop-shadow(-6px 0 0 rgba(255, 0, 38, 0.78)) drop-shadow(6px 0 0 rgba(0, 235, 255, 0.65));
+  }
+  50% {
+    filter: contrast(1.72) saturate(1.9) hue-rotate(-10deg) drop-shadow(7px -2px 0 rgba(255, 18, 42, 0.85)) drop-shadow(-7px 2px 0 rgba(60, 200, 255, 0.72));
+  }
+  100% {
+    filter: contrast(1.55) saturate(1.75) drop-shadow(-5px 3px 0 rgba(255, 0, 30, 0.8)) drop-shadow(5px -3px 0 rgba(0, 240, 255, 0.68));
+  }
 }
 
 @keyframes jumpscareShake {
-  0% { transform: translate(0, 0) rotate(0deg); }
-  25% { transform: translate(-10px, 7px) rotate(-1.2deg); }
-  50% { transform: translate(11px, -8px) rotate(1.3deg); }
-  75% { transform: translate(-8px, -6px) rotate(-0.8deg); }
-  100% { transform: translate(9px, 8px) rotate(0.9deg); }
+  0% { transform: translate(0, 0) rotate(0deg) scale(1.03); }
+  25% { transform: translate(-14px, 9px) rotate(-2.2deg) scale(1.06); }
+  50% { transform: translate(15px, -11px) rotate(2.4deg) scale(1.05); }
+  75% { transform: translate(-11px, -8px) rotate(-1.7deg) scale(1.07); }
+  100% { transform: translate(12px, 10px) rotate(1.9deg) scale(1.04); }
 }
 
 /* Top-Left Objectives */

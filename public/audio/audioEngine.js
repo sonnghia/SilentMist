@@ -2464,87 +2464,79 @@ export class HorrorAudioEngine {
    * Terrifying multi-layered Jumpscare (distorted shriek + sub-bass impact slam + noise burst).
    */
   playJumpscare() {
-    if (!this._ensureRunning()) return;
-    const ctx = this.ctx;
-    const now = ctx.currentTime;
-    const dur = 1.15;
+    try {
+      if (!this._ensureRunning()) return;
+      const ctx = this.ctx;
+      const now = ctx.currentTime;
+      const dur = 1.2;
 
-    // Layer 1: Massive sub-bass impact slam
-    const sub = ctx.createOscillator();
-    sub.type = 'sine';
-    sub.frequency.setValueAtTime(135, now);
-    sub.frequency.exponentialRampToValueAtTime(24, now + 0.55);
-    const subG = ctx.createGain();
-    subG.gain.setValueAtTime(0.0001, now);
-    subG.gain.linearRampToValueAtTime(0.98, now + 0.008);
-    subG.gain.exponentialRampToValueAtTime(0.0001, now + 0.72);
-    sub.connect(subG);
-    subG.connect(this.sfxBus);
-    sub.start(now);
-    sub.stop(now + 0.75);
+      // Layer 1: Massive sub-bass impact slam
+      const sub = ctx.createOscillator();
+      sub.type = 'sine';
+      sub.frequency.setValueAtTime(145, now);
+      sub.frequency.exponentialRampToValueAtTime(22, now + 0.58);
+      const subG = ctx.createGain();
+      subG.gain.setValueAtTime(0.0001, now);
+      subG.gain.linearRampToValueAtTime(1.0, now + 0.006);
+      subG.gain.exponentialRampToValueAtTime(0.0001, now + 0.78);
+      sub.connect(subG);
+      subG.connect(this.sfxBus);
+      sub.start(now);
+      sub.stop(now + 0.8);
 
-    // Layer 2: Multi-oscillator high-frequency distorted shriek
-    const shaper = ctx.createWaveShaper();
-    shaper.curve = this.distortionCurve;
-    shaper.oversample = '2x';
+      // Layer 2: Visceral flesh-tear / metallic impact crunch burst
+      if (this.noiseBuffer) {
+        const tear = ctx.createBufferSource();
+        tear.buffer = this.noiseBuffer;
+        const tearFilter = ctx.createBiquadFilter();
+        tearFilter.type = 'bandpass';
+        tearFilter.frequency.setValueAtTime(3600, now);
+        tearFilter.frequency.exponentialRampToValueAtTime(420, now + 0.34);
+        tearFilter.Q.value = 1.2;
+        const tearGain = ctx.createGain();
+        tearGain.gain.setValueAtTime(0.0001, now);
+        tearGain.gain.linearRampToValueAtTime(0.88, now + 0.008);
+        tearGain.gain.exponentialRampToValueAtTime(0.0001, now + 0.42);
+        tear.connect(tearFilter);
+        tearFilter.connect(tearGain);
+        tearGain.connect(this.sfxBus);
+        tear.start(now, Math.random() * 1.5, 0.46);
+      }
 
-    const shriekGain = ctx.createGain();
-    shriekGain.gain.setValueAtTime(0.0001, now);
-    shriekGain.gain.linearRampToValueAtTime(0.68, now + 0.012);
-    shriekGain.gain.setValueAtTime(0.58, now + 0.25);
-    shriekGain.gain.exponentialRampToValueAtTime(0.0001, now + dur);
+      // Layer 3: Multi-oscillator high-frequency distorted shriek
+      const shaper = ctx.createWaveShaper();
+      shaper.curve = this.distortionCurve;
+      shaper.oversample = '2x';
 
-    const shriekFilter = ctx.createBiquadFilter();
-    shriekFilter.type = 'bandpass';
-    shriekFilter.frequency.setValueAtTime(2400, now);
-    shriekFilter.frequency.exponentialRampToValueAtTime(1150, now + dur);
-    shriekFilter.Q.value = 1.4;
+      const shriekGain = ctx.createGain();
+      shriekGain.gain.setValueAtTime(0.0001, now);
+      shriekGain.gain.linearRampToValueAtTime(0.75, now + 0.01);
+      shriekGain.gain.setValueAtTime(0.64, now + 0.28);
+      shriekGain.gain.exponentialRampToValueAtTime(0.0001, now + dur);
 
-    const shriekFreqs = [920, 1345, 1980, 2740];
-    shriekFreqs.forEach((f, idx) => {
-      const osc = ctx.createOscillator();
-      osc.type = 'sawtooth';
-      osc.frequency.setValueAtTime(f, now);
-      osc.frequency.exponentialRampToValueAtTime(f * (idx % 2 === 0 ? 1.24 : 0.72), now + dur);
+      const shriekFilter = ctx.createBiquadFilter();
+      shriekFilter.type = 'bandpass';
+      shriekFilter.frequency.setValueAtTime(2650, now);
+      shriekFilter.frequency.exponentialRampToValueAtTime(1050, now + dur);
+      shriekFilter.Q.value = 1.3;
 
-      const fm = ctx.createOscillator();
-      fm.type = 'square';
-      fm.frequency.value = 42 + idx * 19;
-      const fmG = ctx.createGain();
-      fmG.gain.value = 160 + idx * 45;
-      fm.connect(fmG);
-      fmG.connect(osc.frequency);
+      shaper.connect(shriekFilter);
+      shriekFilter.connect(shriekGain);
+      shriekGain.connect(this.sfxBus);
 
-      osc.connect(shaper);
-      osc.start(now);
-      fm.start(now);
-      osc.stop(now + dur + 0.05);
-      fm.stop(now + dur + 0.05);
-    });
-
-    shaper.connect(shriekFilter);
-    shriekFilter.connect(shriekGain);
-    shriekGain.connect(this.sfxBus);
-
-    // Layer 3: Violent tearing noise screech
-    const noise = ctx.createBufferSource();
-    noise.buffer = this.noiseBuffer;
-    const nbp = ctx.createBiquadFilter();
-    nbp.type = 'bandpass';
-    nbp.frequency.setValueAtTime(1600, now);
-    nbp.frequency.exponentialRampToValueAtTime(4200, now + 0.22);
-    nbp.frequency.exponentialRampToValueAtTime(800, now + dur);
-    nbp.Q.value = 1.8;
-
-    const ng = ctx.createGain();
-    ng.gain.setValueAtTime(0.0001, now);
-    ng.gain.linearRampToValueAtTime(0.75, now + 0.01);
-    ng.gain.exponentialRampToValueAtTime(0.0001, now + dur);
-
-    noise.connect(nbp);
-    nbp.connect(ng);
-    ng.connect(this.sfxBus);
-    noise.start(now, 0, dur + 0.05);
+      [520, 740, 1180, 1790].forEach((f, idx) => {
+        const osc = ctx.createOscillator();
+        osc.type = idx % 2 === 0 ? 'sawtooth' : 'square';
+        osc.frequency.setValueAtTime(f, now);
+        osc.frequency.exponentialRampToValueAtTime(f * (idx % 2 === 0 ? 1.32 : 0.78), now + 0.22);
+        osc.frequency.exponentialRampToValueAtTime(f * 0.52, now + dur);
+        osc.connect(shaper);
+        osc.start(now);
+        osc.stop(now + dur + 0.04);
+      });
+    } catch (err) {
+      console.warn('[Silent Mist Audio] Lỗi playJumpscare:', err);
+    }
   }
 
   /**

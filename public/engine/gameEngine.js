@@ -85,6 +85,14 @@ export class GameEngine {
     this.camera = new THREE.PerspectiveCamera(72, window.innerWidth / Math.max(1, window.innerHeight), 0.08, 80);
     this.scene.add(this.camera);
 
+    // Intense close-range strobe SpotLight attached to camera for jumpscare face illumination
+    this.jumpscareStrobeLight = new THREE.SpotLight(0xff1822, 0, 12, Math.PI * 0.42, 0.35, 1.0);
+    this.jumpscareStrobeLight.position.set(0, 0.02, 0.05);
+    this.jumpscareStrobeLight.target.position.set(0, 0, -2.0);
+    this.jumpscareStrobeLight.visible = false;
+    this.camera.add(this.jumpscareStrobeLight);
+    this.camera.add(this.jumpscareStrobeLight.target);
+
     // Controller
     this.controller = new PlayerController(this.camera, this.renderer.domElement, {
       onInteract: (target) => this.cb.onInteract && this.cb.onInteract(target),
@@ -129,6 +137,9 @@ export class GameEngine {
     this.doomsdayFactor = 0;
     this.baseFogColor = new THREE.Color(0x080a0f);
     this.baseFogDensity = 0.056;
+    this.baseAmbientIntensity = 0.22;
+    this.baseHemiIntensity = 0.17;
+    this.hidingVisBlend = 0;
     this.doomsdayFogColor = new THREE.Color(0x220406);
     this._tempFogColor = new THREE.Color();
     this.smokeBursts = [];
@@ -207,13 +218,19 @@ export class GameEngine {
 
     // Classic dark horror ambient lighting — strong contrast with the powerful upgraded flashlight beam!
     const ambInt = this.levelConfig.isBlackout ? 0.06 : (ch.ambientIntensity ?? 0.22);
+    const hemiInt = this.levelConfig.isBlackout ? 0.05 : 0.17;
+    this.baseAmbientIntensity = ambInt;
+    this.baseHemiIntensity = hemiInt;
+    this.hidingVisBlend = 0;
+    this.renderer.toneMappingExposure = 1.0;
+
     this.ambientLight = new THREE.AmbientLight(ch.ambientColor ?? 0x141d2b, ambInt);
     this.scene.add(this.ambientLight);
 
     this.hemiLight = new THREE.HemisphereLight(
       ch.ambientColor ?? 0x182436,
       0x050608,
-      this.levelConfig.isBlackout ? 0.05 : 0.17
+      hemiInt
     );
     this.scene.add(this.hemiLight);
 
@@ -339,6 +356,12 @@ export class GameEngine {
     this.jumpscareMonsterId = null;
     this.doomsdayActive = false;
     this.doomsdayFactor = 0;
+    this.hidingVisBlend = 0;
+    this.renderer.toneMappingExposure = 1.0;
+    if (this.jumpscareStrobeLight) {
+      this.jumpscareStrobeLight.intensity = 0;
+      this.jumpscareStrobeLight.visible = false;
+    }
 
     if (this.audio) {
       this.audio.setAmbientState({
@@ -724,6 +747,10 @@ export class GameEngine {
   _endAbduction() {
     try {
       this.hudUI.setAbductionVisual('none');
+      if (this.jumpscareStrobeLight) {
+        this.jumpscareStrobeLight.intensity = 0;
+        this.jumpscareStrobeLight.visible = false;
+      }
     } catch (err) {
       console.warn(err);
     }
@@ -761,11 +788,11 @@ export class GameEngine {
       horizDir.normalize();
 
       const lungeGoal = new THREE.Vector3(
-        camPos.x + horizDir.x * 0.92,
+        camPos.x + horizDir.x * 0.62,
         0,
-        camPos.z + horizDir.z * 0.92
+        camPos.z + horizDir.z * 0.62
       );
-      const lungeT = Math.min(1, ab.elapsed / 0.18);
+      const lungeT = Math.min(1, ab.elapsed / 0.16);
       const easeOut = 1 - (1 - lungeT) * (1 - lungeT);
 
       if (entry && entry.model) {
@@ -780,21 +807,37 @@ export class GameEngine {
         this._monsterEyePos.set(lungeGoal.x, 1.76, lungeGoal.z);
       }
 
-      const shake = Math.max(0.03, (ab.timer / 1.2) * 0.14);
+      // Intense red-white-violet strobe light blasting straight into the Snatcher's vortex maw
+      if (this.jumpscareStrobeLight) {
+        this.jumpscareStrobeLight.visible = true;
+        const flashStep = Math.floor(ab.elapsed * 26) % 3;
+        this.jumpscareStrobeLight.color.setHex(
+          flashStep === 0 ? 0xff1628 : flashStep === 1 ? 0xffffff : 0xc020ff
+        );
+        this.jumpscareStrobeLight.intensity = 20 + Math.random() * 10;
+      }
+
+      const shake = Math.max(0.04, (ab.timer / 1.2) * 0.17);
       this.camera.position.set(
         this.controller.position.x + (Math.random() - 0.5) * shake,
         PLAYER_EYE_HEIGHT + (Math.random() - 0.5) * shake,
         this.controller.position.z + (Math.random() - 0.5) * shake
       );
       this.camera.lookAt(
-        this._monsterEyePos.x + (Math.random() - 0.5) * shake * 0.65,
-        this._monsterEyePos.y + (Math.random() - 0.5) * shake * 0.65,
-        this._monsterEyePos.z + (Math.random() - 0.5) * shake * 0.65
+        this._monsterEyePos.x + (Math.random() - 0.5) * shake * 0.7,
+        this._monsterEyePos.y + (Math.random() - 0.5) * shake * 0.7,
+        this._monsterEyePos.z + (Math.random() - 0.5) * shake * 0.7
       );
+      // Violent Dutch tilt roll during jumpscare
+      this.camera.rotation.z += (Math.random() - 0.5) * 0.42;
 
       if (ab.timer <= 0) {
         ab.phase = 'fade';
         ab.timer = 0.5;
+        if (this.jumpscareStrobeLight) {
+          this.jumpscareStrobeLight.intensity = 0;
+          this.jumpscareStrobeLight.visible = false;
+        }
         this.hudUI.setAbductionVisual('fade');
         // Teleport local player safely to the destination stored BEFORE the effect started
         this._applyAbductionTeleport(ab.teleportPos);
@@ -1254,7 +1297,7 @@ export class GameEngine {
 
     this.camera.getWorldDirection(this._camDir);
 
-    // 5b. Update Red Directional Threat Indicators around crosshair (supports multiple monsters on Màn 40 & 50!)
+    // 5b. Update Red Directional Threat Indicators around crosshair (ONLY standard damage monsters — NO teleport monsters!)
     const threats = [];
     const fwdLen = Math.hypot(this._camDir.x, this._camDir.z) || 1;
     const fwdX = this._camDir.x / fwdLen;
@@ -1263,7 +1306,8 @@ export class GameEngine {
     const rightZ = fwdX;
     for (const entry of this.monsterModels.values()) {
       const mData = entry.data || {};
-      const isSnatcher = entry.monsterType === 'snatcher';
+      // Completely disable directional threat indicators for teleporting monsters (Kẻ Kéo Bóng & Thực Thể Rừng Sương)
+      if (entry.monsterType === 'snatcher' || entry.monsterType === 'mist_entity') continue;
       if (Boolean(mData.hidden) || mData.state === 'hidden' || mData.state === 'vanish') continue;
       const dx = entry.pos.x - this.camera.position.x;
       const dz = entry.pos.z - this.camera.position.z;
@@ -1285,7 +1329,7 @@ export class GameEngine {
             : Math.max(0.2, prox * 0.85);
         threats.push({
           id: entry.id,
-          variant: isSnatcher ? 'snatcher' : 'lethal',
+          variant: 'lethal',
           angleDeg,
           dist,
           intensity,
@@ -1353,14 +1397,35 @@ export class GameEngine {
       });
     }
 
-    // 7. Màn 50 "Đêm Tận" smooth blood-red fog transition
+    // 7. Màn 50 "Đêm Tận" blood-red fog & Locker Hiding Visibility Boost (smoothly restored on exit)
     const targetDoom = this.doomsdayActive ? 1 : 0;
-    if (Math.abs(targetDoom - this.doomsdayFactor) > 0.001) {
+    const isHiding = this.controller.playerState === 'hiding';
+    const targetHidingBlend = isHiding ? 1 : 0;
+    const doomChanged = Math.abs(targetDoom - this.doomsdayFactor) > 0.0005;
+    const hidingChanged = Math.abs(targetHidingBlend - this.hidingVisBlend) > 0.0005;
+
+    if (doomChanged) {
       this.doomsdayFactor += (targetDoom - this.doomsdayFactor) * Math.min(1, dt * 1.4);
+    }
+    if (hidingChanged) {
+      this.hidingVisBlend += (targetHidingBlend - this.hidingVisBlend) * Math.min(1, dt * 5.5);
+    }
+
+    if (doomChanged || hidingChanged) {
+      const h = this.hidingVisBlend;
+      // Boost exposure & ambient slightly while peeking through locker slats, restore dark atmosphere on exit
+      this.renderer.toneMappingExposure = 1.0 + h * 0.46;
+      if (this.ambientLight) {
+        this.ambientLight.intensity = this.baseAmbientIntensity + h * 0.52;
+      }
+      if (this.hemiLight) {
+        this.hemiLight.intensity = this.baseHemiIntensity + h * 0.28;
+      }
       if (this.scene.fog) {
         this._tempFogColor.copy(this.baseFogColor).lerp(this.doomsdayFogColor, this.doomsdayFactor);
         this.scene.fog.color.copy(this._tempFogColor);
-        this.scene.fog.density = this.baseFogDensity + this.doomsdayFactor * 0.016;
+        const rawDensity = this.baseFogDensity + this.doomsdayFactor * 0.016;
+        this.scene.fog.density = rawDensity * (1 - h * 0.55);
         if (this.scene.background && this.scene.background.isColor) {
           this.scene.background.copy(this._tempFogColor);
         }
@@ -1500,41 +1565,66 @@ export class GameEngine {
   }
 
   _updateJumpscareCamera(dt) {
-    this.jumpscareTimer -= dt;
-    const entry =
-      (this.jumpscareMonsterId && this.monsterModels.get(this.jumpscareMonsterId)) ||
-      this.monsterModels.values().next().value;
+    try {
+      this.jumpscareTimer -= dt;
+      const entry =
+        (this.jumpscareMonsterId && this.monsterModels.get(this.jumpscareMonsterId)) ||
+        this.monsterModels.values().next().value;
 
-    if (entry) {
-      entry.model.eyeWorldPos(this._monsterEyePos);
-      const fwdX = Math.sin(entry.yaw);
-      const fwdZ = Math.cos(entry.yaw);
-      const shakeX = (Math.random() - 0.5) * 0.14;
-      const shakeY = (Math.random() - 0.5) * 0.14;
-      const shakeZ = (Math.random() - 0.5) * 0.12;
+      if (entry) {
+        entry.model.eyeWorldPos(this._monsterEyePos);
+        const fwdX = Math.sin(entry.yaw);
+        const fwdZ = Math.cos(entry.yaw);
+        const shakeX = (Math.random() - 0.5) * 0.16;
+        const shakeY = (Math.random() - 0.5) * 0.16;
+        const shakeZ = (Math.random() - 0.5) * 0.12;
 
-      this.camera.position.set(
-        this._monsterEyePos.x + fwdX * 0.74 + shakeX,
-        this._monsterEyePos.y - 0.06 + shakeY,
-        this._monsterEyePos.z + fwdZ * 0.74 + shakeZ
-      );
-      this.camera.lookAt(
-        this._monsterEyePos.x + shakeX * 0.3,
-        this._monsterEyePos.y + shakeY * 0.3,
-        this._monsterEyePos.z
-      );
-    }
+        // Extreme horrifying close-up (0.58m from lens) so gaping jaw, fangs & blood fill the screen
+        this.camera.position.set(
+          this._monsterEyePos.x + fwdX * 0.58 + shakeX,
+          this._monsterEyePos.y - 0.05 + shakeY,
+          this._monsterEyePos.z + fwdZ * 0.58 + shakeZ
+        );
+        this.camera.lookAt(
+          this._monsterEyePos.x + shakeX * 0.35,
+          this._monsterEyePos.y - 0.02 + shakeY * 0.35,
+          this._monsterEyePos.z
+        );
+        // Violent Dutch tilt roll
+        this.camera.rotation.z += (Math.random() - 0.5) * 0.46;
 
-    if (this.jumpscareTimer <= 0) {
-      this.jumpscareTimer = 0;
-      this.jumpscareMonsterId = null;
-      this.hudUI.setJumpscareActive(false);
-      this.controller.setPlayerState(this.jumpscareAfterState);
-      if (this.jumpscareAfterState === 'downed') {
-        this.hudUI.setPlayerStateBanner('downed');
-      } else if (this.jumpscareAfterState === 'dead') {
-        this._cycleSpectatorTarget();
+        // Intense red-white strobe SpotLight straight onto the monster's face
+        if (this.jumpscareStrobeLight) {
+          this.jumpscareStrobeLight.visible = true;
+          const strobeWhite = Math.floor(this.jumpscareTimer * 28) % 2 === 0;
+          this.jumpscareStrobeLight.color.setHex(strobeWhite ? 0xffffff : 0xff101e);
+          this.jumpscareStrobeLight.intensity = strobeWhite ? 26 : 22;
+        }
       }
+
+      if (this.jumpscareTimer <= 0) {
+        this.jumpscareTimer = 0;
+        this.jumpscareMonsterId = null;
+        if (this.jumpscareStrobeLight) {
+          this.jumpscareStrobeLight.intensity = 0;
+          this.jumpscareStrobeLight.visible = false;
+        }
+        this.hudUI.setJumpscareActive(false);
+        this.controller.setPlayerState(this.jumpscareAfterState);
+        if (this.jumpscareAfterState === 'downed') {
+          this.hudUI.setPlayerStateBanner('downed');
+        } else if (this.jumpscareAfterState === 'dead') {
+          this._cycleSpectatorTarget();
+        }
+      }
+    } catch (err) {
+      console.warn('[Silent Mist] Lỗi _updateJumpscareCamera:', err);
+      this.jumpscareTimer = 0;
+      if (this.jumpscareStrobeLight) {
+        this.jumpscareStrobeLight.intensity = 0;
+        this.jumpscareStrobeLight.visible = false;
+      }
+      this.hudUI.setJumpscareActive(false);
     }
   }
 

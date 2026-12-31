@@ -231,80 +231,117 @@ function createShadowMonster(chapter = 1) {
   chestMesh.position.set(0, 0.52, 0.02);
   torsoGroup.add(chestMesh);
 
-  const ribGeo = trackGeo(new THREE.TorusGeometry(0.145, 0.014, 6, 14, Math.PI * 1.4));
-  for (let i = 0; i < 4; i++) {
-    const rib = new THREE.Mesh(ribGeo, ribShadowMat);
-    rib.position.set(0, 0.34 + i * 0.075, 0.015);
-    rib.rotation.x = Math.PI / 2 + 0.12;
-    rib.rotation.z = -Math.PI * 0.2;
-    const s = 0.85 + i * 0.1;
-    rib.scale.set(s * 1.15, s * 0.78, 1);
+  // Pale bone-charred rib/teeth/blood materials for terrifying close-up detail
+  const boneMat = trackMat(
+    new THREE.MeshStandardMaterial({
+      color: 0x3b3532,
+      roughness: 0.72,
+      metalness: 0.08,
+    })
+  );
+  const toothMat = trackMat(
+    new THREE.MeshStandardMaterial({
+      color: 0xd8cdb8,
+      emissive: 0x261414,
+      emissiveIntensity: 0.35,
+      roughness: 0.42,
+      metalness: 0.1,
+    })
+  );
+  const bloodMat = trackMat(
+    new THREE.MeshStandardMaterial({
+      color: 0x4a0408,
+      emissive: 0x2b0205,
+      emissiveIntensity: 0.45,
+      roughness: 0.22,
+      metalness: 0.18,
+    })
+  );
+  const socketMat = trackMat(
+    new THREE.MeshBasicMaterial({ color: 0x000000 })
+  );
+
+  // Exposed protruding ribcage (6 sharp gaunt ribs)
+  const ribGeo = trackGeo(new THREE.TorusGeometry(0.155, 0.014, 6, 14, Math.PI * 1.48));
+  for (let i = 0; i < 6; i++) {
+    const rib = new THREE.Mesh(ribGeo, boneMat);
+    rib.position.set(0, 0.26 + i * 0.068, 0.028);
+    rib.rotation.x = Math.PI / 2 + 0.16;
+    rib.rotation.z = -Math.PI * 0.24;
+    const s = 0.78 + i * 0.085;
+    rib.scale.set(s * 1.22, s * 0.84, 1);
     torsoGroup.add(rib);
   }
 
-  const spineGeo = trackGeo(new THREE.BoxGeometry(0.036, 0.042, 0.065));
-  for (let i = 0; i < 6; i++) {
-    const vertebra = new THREE.Mesh(spineGeo, ribShadowMat);
-    vertebra.position.set(0, 0.22 + i * 0.088, -0.11 - Math.sin((i / 5) * Math.PI) * 0.035);
+  // Dark crimson/black blood streaks dripping down chest
+  const streakGeo = trackGeo(new THREE.PlaneGeometry(0.032, 0.36));
+  for (let b = 0; b < 4; b++) {
+    const streak = new THREE.Mesh(streakGeo, bloodMat);
+    streak.position.set((b - 1.5) * 0.058, 0.46 - (b % 2) * 0.06, 0.168);
+    streak.rotation.z = (b - 1.5) * 0.06;
+    torsoGroup.add(streak);
+  }
+
+  // Jagged protruding dorsal spine vertebrae along back
+  const spineGeo = trackGeo(new THREE.ConeGeometry(0.026, 0.11, 5));
+  spineGeo.rotateX(-Math.PI * 0.48);
+  for (let i = 0; i < 9; i++) {
+    const vertebra = new THREE.Mesh(spineGeo, boneMat);
+    vertebra.position.set(0, 0.14 + i * 0.074, -0.12 - Math.sin((i / 8) * Math.PI) * 0.055);
     torsoGroup.add(vertebra);
   }
 
   const clavicle = new THREE.Mesh(
-    trackGeo(new THREE.CapsuleGeometry(0.056, 0.50, 5, 10)),
+    trackGeo(new THREE.CapsuleGeometry(0.052, 0.54, 5, 10)),
     shadowMat
   );
   clavicle.rotation.z = Math.PI / 2;
-  clavicle.position.set(0, 0.70, 0.02);
+  clavicle.position.set(0, 0.71, 0.02);
   torsoGroup.add(clavicle);
 
-  // Slender Neck & Flat Featureless Head with 2 Glowing White Eyes (top = 2.60m)
+  // Elongated Broken-Angle Twisted Neck & Horrifying Gaping-Jaw Head
   const neckPivot = new THREE.Group();
   neckPivot.position.set(0, 0.73, 0.03);
   torsoGroup.add(neckPivot);
 
   const neckMesh = new THREE.Mesh(
-    trackGeo(new THREE.CylinderGeometry(0.042, 0.056, 0.16, 8)),
+    trackGeo(new THREE.CylinderGeometry(0.036, 0.052, 0.25, 8)),
     shadowMat
   );
-  neckMesh.position.set(0, 0.07, 0.01);
-  neckMesh.rotation.x = 0.12;
+  neckMesh.position.set(0, 0.11, 0.025);
+  neckMesh.rotation.x = 0.24;
+  neckMesh.rotation.z = 0.22; // unnatural snapped-angle neck
   neckPivot.add(neckMesh);
 
   const headPivot = new THREE.Group();
-  headPivot.position.set(0, 0.27, 0.03);
+  headPivot.position.set(0.035, 0.34, 0.055);
   neckPivot.add(headPivot);
 
-  const headGeo = trackGeo(new THREE.SphereGeometry(0.145, 16, 14));
+  const headGeo = trackGeo(new THREE.SphereGeometry(0.148, 16, 14));
   const posAttr = headGeo.attributes.position;
   for (let i = 0; i < posAttr.count; i++) {
     const z = posAttr.getZ(i);
     if (z > 0.04) {
-      posAttr.setZ(i, 0.04 + (z - 0.04) * 0.58);
+      posAttr.setZ(i, 0.04 + (z - 0.04) * 0.62);
     }
   }
   headGeo.computeVertexNormals();
 
   const headMesh = new THREE.Mesh(headGeo, shadowMat);
   headMesh.name = 'MonsterHead';
-  headMesh.scale.set(0.84, 1.24, 0.92);
+  headMesh.scale.set(0.84, 1.24, 0.94);
   headPivot.add(headMesh);
 
-  const jawMesh = new THREE.Mesh(
-    trackGeo(new THREE.CylinderGeometry(0.088, 0.048, 0.12, 10)),
-    shadowMat
-  );
-  jawMesh.scale.set(0.9, 1, 0.78);
-  jawMesh.position.set(0, -0.10, 0.01);
-  headPivot.add(jawMesh);
-
-  const eyeGeo = trackGeo(new THREE.SphereGeometry(0.018, 10, 8));
+  // Deep sunken black eye sockets with 2 tiny piercing cold-white pinpoint pupils!
+  const socketGeo = trackGeo(new THREE.SphereGeometry(0.034, 10, 8));
+  const pupilGeo = trackGeo(new THREE.SphereGeometry(0.0085, 8, 6));
   const haloTex = getEyeHaloTexture();
   const eyeHaloMat = trackMat(
     new THREE.SpriteMaterial({
       map: haloTex,
       color: theme.eyeColor,
       transparent: true,
-      opacity: 0.52,
+      opacity: 0.56,
       blending: THREE.AdditiveBlending,
       depthWrite: false,
     })
@@ -312,24 +349,73 @@ function createShadowMonster(chapter = 1) {
 
   const eyeHalos = [];
   for (const side of [-1, 1]) {
-    const eye = new THREE.Mesh(eyeGeo, eyeMat);
-    eye.position.set(side * 0.044, 0.018, 0.102);
-    eye.scale.set(1.15, 0.62, 0.45);
-    headPivot.add(eye);
+    const socket = new THREE.Mesh(socketGeo, socketMat);
+    socket.position.set(side * 0.048, 0.032, 0.095);
+    socket.scale.set(1.15, 1.25, 0.52);
+    headPivot.add(socket);
+
+    const pupil = new THREE.Mesh(pupilGeo, eyeMat);
+    pupil.position.set(side * 0.048, 0.032, 0.114);
+    headPivot.add(pupil);
 
     const halo = new THREE.Sprite(eyeHaloMat);
-    halo.position.set(side * 0.044, 0.018, 0.118);
-    halo.scale.set(0.11, 0.08, 1);
+    halo.position.set(side * 0.048, 0.032, 0.122);
+    halo.scale.set(0.075, 0.075, 1);
     headPivot.add(halo);
     eyeHalos.push(halo);
   }
 
-  const eyeLight = new THREE.PointLight(theme.eyeEmissive, 0.48, 3.4, 1.5);
+  // Dark gaping mouth interior + upper jagged fangs
+  const mouthCavity = new THREE.Mesh(
+    trackGeo(new THREE.SphereGeometry(0.068, 10, 8)),
+    socketMat
+  );
+  mouthCavity.position.set(0, -0.072, 0.075);
+  mouthCavity.scale.set(1.05, 1.35, 0.72);
+  headPivot.add(mouthCavity);
+
+  const fangGeo = trackGeo(new THREE.ConeGeometry(0.0085, 0.046, 5));
+  for (let t = 0; t < 7; t++) {
+    const ang = ((t - 3) / 3) * 0.85;
+    const fang = new THREE.Mesh(fangGeo, toothMat);
+    fang.rotation.x = Math.PI; // pointing down
+    fang.position.set(Math.sin(ang) * 0.062, -0.045, 0.072 + Math.cos(ang) * 0.048);
+    fang.scale.y = t % 2 === 0 ? 1.15 : 0.82;
+    headPivot.add(fang);
+  }
+
+  // Unhinged articulated Lower Jaw (drops wide open & roars during chase & jumpscare!)
+  const lowerJawPivot = new THREE.Group();
+  lowerJawPivot.position.set(0, -0.075, 0.03);
+  headPivot.add(lowerJawPivot);
+
+  const jawMesh = new THREE.Mesh(
+    trackGeo(new THREE.CylinderGeometry(0.078, 0.042, 0.135, 10)),
+    shadowMat
+  );
+  jawMesh.scale.set(0.92, 1, 0.88);
+  jawMesh.position.set(0, -0.055, 0.042);
+  lowerJawPivot.add(jawMesh);
+
+  for (let t = 0; t < 7; t++) {
+    const ang = ((t - 3) / 3) * 0.82;
+    const fang = new THREE.Mesh(fangGeo, toothMat);
+    fang.position.set(Math.sin(ang) * 0.056, -0.005, 0.044 + Math.cos(ang) * 0.044);
+    fang.scale.y = t % 2 === 1 ? 1.18 : 0.8;
+    lowerJawPivot.add(fang);
+  }
+
+  // Blood dripping from chin
+  const chinBlood = new THREE.Mesh(trackGeo(new THREE.PlaneGeometry(0.075, 0.14)), bloodMat);
+  chinBlood.position.set(0, -0.12, 0.088);
+  lowerJawPivot.add(chinBlood);
+
+  const eyeLight = new THREE.PointLight(theme.eyeEmissive, 0.55, 3.8, 1.5);
   eyeLight.position.set(0, 0.02, 0.22);
   headPivot.add(eyeLight);
 
   const eyeAnchor = new THREE.Object3D();
-  eyeAnchor.position.set(0, 0.018, 0.115);
+  eyeAnchor.position.set(0, 0.015, 0.118);
   headPivot.add(eyeAnchor);
 
   // Extra-Long Arms Reaching Past Knees + Elongated Slender Fingers
@@ -377,11 +463,15 @@ function createShadowMonster(chapter = 1) {
       fPivot.rotation.z = isThumb ? -side * 0.45 : (i - 2) * 0.09;
       fPivot.rotation.x = -0.18;
 
-      const fMesh = new THREE.Mesh(fingerGeo, ribShadowMat);
-      const lenScale = i === 2 ? 1.15 : i === 0 ? 0.78 : 0.96;
+      const fMesh = new THREE.Mesh(fingerGeo, boneMat);
+      const lenScale = i === 2 ? 1.28 : i === 0 ? 0.85 : 1.06;
       fMesh.scale.set(1, lenScale, 1);
       fMesh.position.set(0, -0.11 * lenScale, 0);
-      fPivot.add(fMesh);
+      // Curved sharp bony claw tip
+      const clawTip = new THREE.Mesh(trackGeo(new THREE.ConeGeometry(0.0055, 0.09, 4)), toothMat);
+      clawTip.rotation.x = Math.PI + 0.58;
+      clawTip.position.set(0, -0.22 * lenScale, 0.022);
+      fPivot.add(fMesh, clawTip);
       hand.add(fPivot);
       fingers.push(fPivot);
     }
@@ -488,6 +578,19 @@ function createShadowMonster(chapter = 1) {
     let eyeHaloOpacity = 0.52;
     let eyeHaloScale = 0.11;
     let trembleAmp = 0;
+
+    // Continuous eerie broken-neck twitching & gaping jaw roar animation!
+    const twitchPulse = Math.sin(elapsed * 29.0) * Math.sin(elapsed * 11.3);
+    const violentTwitch = twitchPulse > 0.62 ? (twitchPulse - 0.62) * 1.15 : 0;
+    const jawTarget =
+      state === 'jumpscare'
+        ? 0.78 + Math.sin(elapsed * 32) * 0.12
+        : state === 'chase'
+          ? 0.48 + Math.sin(elapsed * 12) * 0.08
+          : 0.22 + violentTwitch * 0.25;
+    lowerJawPivot.rotation.x += (jawTarget - lowerJawPivot.rotation.x) * Math.min(1, delta * 14);
+    headPivot.rotation.z = 0.26 + Math.sin(elapsed * 3.1) * 0.08 + violentTwitch * 0.48;
+    headPivot.rotation.y = Math.cos(elapsed * 17.5) * violentTwitch * 0.32;
 
     if (state === 'stunned') {
       trembleAmp = 1.0;

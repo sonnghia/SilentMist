@@ -20,6 +20,9 @@ export class HudUI {
     this.bannerTimer = null;
     this.saveCode = 'SM-0000-0000';
     this._threatNodes = new Map();
+    this._bloodRaf = null;
+    this._bloodDrops = [];
+    this._bloodActive = false;
 
     this._buildHUD();
     this._buildSystemModals();
@@ -36,6 +39,7 @@ export class HudUI {
         <div class="locker-banner">Đang ẩn nấp trong tủ sắt • Nhấn <span class="kbd">E</span> để bước ra</div>
       </div>
       <div id="jumpscare-overlay" class="hidden"></div>
+      <canvas id="jumpscare-blood-canvas" class="hidden"></canvas>
       <div id="abduct-jumpscare-overlay" class="hidden"></div>
       <div id="abduct-fade-overlay" class="hidden"></div>
       <div id="abduct-daze-overlay" class="hidden"></div>
@@ -147,6 +151,7 @@ export class HudUI {
       exhaustedOverlay: this.hudRoot.querySelector('#exhausted-overlay'),
       lockerOverlay: this.hudRoot.querySelector('#locker-overlay'),
       jumpscareOverlay: this.hudRoot.querySelector('#jumpscare-overlay'),
+      bloodCanvas: this.hudRoot.querySelector('#jumpscare-blood-canvas'),
       abductJumpscareOverlay: this.hudRoot.querySelector('#abduct-jumpscare-overlay'),
       abductFadeOverlay: this.hudRoot.querySelector('#abduct-fade-overlay'),
       abductDazeOverlay: this.hudRoot.querySelector('#abduct-daze-overlay'),
@@ -609,11 +614,18 @@ export class HudUI {
   }
 
   setJumpscareActive(active) {
-    this.els.jumpscareOverlay.classList.toggle('hidden', !active);
-    this.els.jumpscareOverlay.classList.toggle('active', Boolean(active));
+    const on = Boolean(active);
+    this.els.jumpscareOverlay.classList.toggle('hidden', !on);
+    this.els.jumpscareOverlay.classList.toggle('active', on);
     const canvasWrap = document.getElementById('game-canvas-container');
     if (canvasWrap) {
-      canvasWrap.classList.toggle('jumpscare-shake', Boolean(active));
+      canvasWrap.classList.toggle('jumpscare-shake', on);
+      canvasWrap.classList.toggle('jumpscare-chromatic', on);
+    }
+    if (on) {
+      this._startBloodCanvas('lethal');
+    } else {
+      this._stopBloodCanvas();
     }
   }
 
@@ -695,7 +707,7 @@ export class HudUI {
 
     for (const t of threats) {
       const id = String(t.id || 'primary');
-      const isSnatcher = t.variant === 'snatcher';
+      if (t.variant === 'snatcher') continue; // Never show directional indicator for teleporting monsters
       seen.add(id);
 
       let wrap = this._threatNodes.get(id);
@@ -713,19 +725,6 @@ export class HudUI {
         this._threatNodes.set(id, wrap);
       }
 
-      const outer = wrap.querySelector('.threat-arc-outer');
-      const inner = wrap.querySelector('.threat-arc-inner');
-      const chev = wrap.querySelector('.threat-chevron');
-      if (isSnatcher) {
-        if (outer) outer.setAttribute('stroke', 'rgba(184,92,255,0.96)');
-        if (inner) inner.setAttribute('stroke', 'rgba(224,174,255,0.72)');
-        if (chev) chev.setAttribute('fill', '#c46bff');
-      } else {
-        if (outer) outer.setAttribute('stroke', 'rgba(255,40,56,0.95)');
-        if (inner) inner.setAttribute('stroke', 'rgba(255,150,158,0.65)');
-        if (chev) chev.setAttribute('fill', '#ff2a3c');
-      }
-
       const intensity = Math.max(0.15, Math.min(1, Number(t.intensity) || 0.3));
       const chasing = Boolean(t.chasing);
       const pulseFreq = chasing || t.enraged ? 9.5 + intensity * 7.5 : 3.2 + intensity * 4.5;
@@ -734,7 +733,6 @@ export class HudUI {
       const scale = 0.96 + (chasing ? 0.08 : 0.04) * intensity * pulse;
 
       wrap.classList.toggle('is-chasing', chasing || Boolean(t.enraged));
-      wrap.classList.toggle('is-snatcher', isSnatcher);
       wrap.style.opacity = finalOpacity.toFixed(3);
       wrap.style.transform = `rotate(${t.angleDeg.toFixed(1)}deg) scale(${scale.toFixed(3)})`;
     }
@@ -748,14 +746,163 @@ export class HudUI {
 
   /**
    * Controls Kẻ Kéo Bóng (Snatcher) non-lethal abduction visual overlays:
-   * 'jumpscare' (purple/black strobe) | 'fade' (0.5s dark transition) | 'daze' (2s blurred purple edges) | 'none'
+   * 'jumpscare' (blood + strobe + chromatic) | 'fade' (0.5s dark transition) | 'daze' (2s blurred purple edges) | 'none'
    */
   setAbductionVisual(phase, dazeOpacity = 1) {
-    this.els.abductJumpscareOverlay.classList.toggle('hidden', phase !== 'jumpscare');
+    const isJS = phase === 'jumpscare';
+    this.els.abductJumpscareOverlay.classList.toggle('hidden', !isJS);
     this.els.abductFadeOverlay.classList.toggle('hidden', phase !== 'fade');
     this.els.abductDazeOverlay.classList.toggle('hidden', phase !== 'daze');
     if (phase === 'daze') {
       this.els.abductDazeOverlay.style.opacity = String(Math.max(0, Math.min(1, dazeOpacity)));
+    }
+    const canvasWrap = document.getElementById('game-canvas-container');
+    if (canvasWrap) {
+      canvasWrap.classList.toggle('jumpscare-shake', isJS);
+      canvasWrap.classList.toggle('jumpscare-chromatic', isJS);
+    }
+    if (isJS) {
+      this._startBloodCanvas('snatcher');
+    } else if (!this.els.jumpscareOverlay.classList.contains('active')) {
+      this._stopBloodCanvas();
+    }
+  }
+
+  /**
+   * Renders procedural blood splatters, dripping crimson trails & heavy horror grain on 2D canvas.
+   */
+  _startBloodCanvas(mode = 'lethal') {
+    try {
+      const canvas = this.els.bloodCanvas;
+      if (!canvas) return;
+      this._stopBloodCanvas();
+
+      const w = (canvas.width = Math.max(320, Math.floor(window.innerWidth * 0.75)));
+      const h = (canvas.height = Math.max(240, Math.floor(window.innerHeight * 0.75)));
+      canvas.classList.remove('hidden');
+      this._bloodActive = true;
+
+      // Seed fresh crimson & dark blood splatters + downward drips
+      const splatters = [];
+      const count = 24;
+      for (let i = 0; i < count; i++) {
+        // Bias toward edges & upper screen so monster face in center stays terrifyingly visible
+        const edgeBias = i < 18;
+        let x = Math.random() * w;
+        let y = Math.random() * h;
+        if (edgeBias) {
+          const side = i % 4;
+          if (side === 0) y = Math.random() * h * 0.28;
+          else if (side === 1) y = h * (0.72 + Math.random() * 0.28);
+          else if (side === 2) x = Math.random() * w * 0.26;
+          else x = w * (0.74 + Math.random() * 0.26);
+        }
+        const r = 10 + Math.random() * 34;
+        const dark = Math.random() < 0.45;
+        const droplets = [];
+        const dCount = 4 + Math.floor(Math.random() * 6);
+        for (let j = 0; j < dCount; j++) {
+          const ang = Math.random() * Math.PI * 2;
+          const dist = r * (0.7 + Math.random() * 1.45);
+          droplets.push({
+            dx: Math.cos(ang) * dist,
+            dy: Math.sin(ang) * dist,
+            dr: 2 + Math.random() * 6.5,
+          });
+        }
+        splatters.push({
+          x,
+          y,
+          r,
+          dripLen: 0,
+          maxDrip: 35 + Math.random() * 150,
+          dripSpeed: 65 + Math.random() * 165,
+          dripWidth: 2.2 + Math.random() * 4.8,
+          color: dark
+            ? 'rgba(82, 4, 10, 0.88)'
+            : mode === 'snatcher' && i % 3 === 0
+              ? 'rgba(130, 8, 52, 0.82)'
+              : 'rgba(178, 12, 22, 0.86)',
+          droplets,
+        });
+      }
+      this._bloodDrops = splatters;
+
+      const ctx = canvas.getContext('2d');
+      if (!ctx) return;
+
+      let lastTs = performance.now();
+      const render = (now) => {
+        if (!this._bloodActive) return;
+        const dt = Math.min(0.06, Math.max(0.004, (now - lastTs) / 1000));
+        lastTs = now;
+
+        ctx.clearRect(0, 0, w, h);
+
+        // Draw blood splatters & flowing downward drips
+        for (let i = 0; i < this._bloodDrops.length; i++) {
+          const s = this._bloodDrops[i];
+          s.dripLen = Math.min(s.maxDrip, s.dripLen + s.dripSpeed * dt);
+
+          ctx.fillStyle = s.color;
+          ctx.beginPath();
+          ctx.ellipse(s.x, s.y, s.r, s.r * 0.82, (i * 0.7) % Math.PI, 0, Math.PI * 2);
+          ctx.fill();
+
+          // Satellite splatter droplets
+          for (let j = 0; j < s.droplets.length; j++) {
+            const d = s.droplets[j];
+            ctx.beginPath();
+            ctx.arc(s.x + d.dx, s.y + d.dy, d.dr, 0, Math.PI * 2);
+            ctx.fill();
+          }
+
+          // Flowing blood drip streak
+          if (s.dripLen > 2) {
+            ctx.beginPath();
+            ctx.moveTo(s.x - s.dripWidth * 0.5, s.y);
+            ctx.lineTo(s.x + s.dripWidth * 0.5, s.y);
+            ctx.lineTo(s.x + s.dripWidth * 0.25, s.y + s.dripLen);
+            ctx.arc(s.x, s.y + s.dripLen, s.dripWidth * 0.42, 0, Math.PI);
+            ctx.closePath();
+            ctx.fill();
+          }
+        }
+
+        // Heavy horror static grain / scanline flash
+        ctx.fillStyle = 'rgba(255, 255, 255, 0.08)';
+        for (let g = 0; g < 110; g++) {
+          ctx.fillRect(Math.random() * w, Math.random() * h, 2 + Math.random() * 5, 1.5);
+        }
+        if (Math.random() < 0.35) {
+          ctx.fillStyle = 'rgba(220, 12, 24, 0.14)';
+          ctx.fillRect(0, Math.random() * h, w, 3 + Math.random() * 14);
+        }
+
+        this._bloodRaf = requestAnimationFrame(render);
+      };
+
+      this._bloodRaf = requestAnimationFrame(render);
+    } catch (err) {
+      console.warn('[Silent Mist HUD] Lỗi _startBloodCanvas:', err);
+    }
+  }
+
+  _stopBloodCanvas() {
+    this._bloodActive = false;
+    if (this._bloodRaf) {
+      cancelAnimationFrame(this._bloodRaf);
+      this._bloodRaf = null;
+    }
+    try {
+      const canvas = this.els?.bloodCanvas;
+      if (canvas) {
+        canvas.classList.add('hidden');
+        const ctx = canvas.getContext('2d');
+        if (ctx) ctx.clearRect(0, 0, canvas.width, canvas.height);
+      }
+    } catch {
+      // ignore
     }
   }
 }

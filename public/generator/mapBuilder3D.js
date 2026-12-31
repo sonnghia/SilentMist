@@ -329,26 +329,28 @@ export function buildMap3D(scene, mapData) {
     doorPivot.position.set(-w * 0.5 + thick, 0, d * 0.5 - thick * 0.5);
     const doorW = w - thick * 2;
 
-    const lowerDoor = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(doorW, 1.4, thick)), lockerMat);
-    lowerDoor.position.set(doorW * 0.5, 0.74, 0);
+    // Open eye-level horizontal louver slats (y = 1.24m..1.84m, centered right on PLAYER_EYE_HEIGHT = 1.62m!)
+    const lowerDoor = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(doorW, 1.22, thick)), lockerMat);
+    lowerDoor.position.set(doorW * 0.5, 0.63, 0);
     doorPivot.add(lowerDoor);
 
-    const upperDoor = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(doorW, 0.3, thick)), lockerMat);
-    upperDoor.position.set(doorW * 0.5, 1.93, 0);
+    const upperDoor = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(doorW, 0.24, thick)), lockerMat);
+    upperDoor.position.set(doorW * 0.5, 1.98, 0);
     doorPivot.add(upperDoor);
 
-    const stileGeo = trackGeo(new THREE.BoxGeometry(0.11, 0.34, thick));
+    const stileGeo = trackGeo(new THREE.BoxGeometry(0.08, 0.62, thick));
     const leftStile = new THREE.Mesh(stileGeo, lockerMat);
-    leftStile.position.set(0.055, 1.61, 0);
+    leftStile.position.set(0.04, 1.55, 0);
     const rightStile = new THREE.Mesh(stileGeo, lockerMat);
-    rightStile.position.set(doorW - 0.055, 1.61, 0);
+    rightStile.position.set(doorW - 0.04, 1.55, 0);
     doorPivot.add(leftStile, rightStile);
 
-    const slatGeo = trackGeo(new THREE.BoxGeometry(doorW - 0.22, 0.032, thick * 0.9));
-    for (let s = 0; s < 3; s++) {
+    // 4 slim open horizontal metal slats with generous transparent gaps so player sees clearly into the corridor!
+    const slatGeo = trackGeo(new THREE.BoxGeometry(doorW - 0.16, 0.018, thick * 0.55));
+    for (let s = 0; s < 4; s++) {
       const slat = new THREE.Mesh(slatGeo, darkMetalMat);
-      slat.position.set(doorW * 0.5, 1.49 + s * 0.11, 0);
-      slat.rotation.x = 0.25;
+      slat.position.set(doorW * 0.5, 1.35 + s * 0.135, 0);
+      slat.rotation.x = 0.18;
       doorPivot.add(slat);
     }
 
