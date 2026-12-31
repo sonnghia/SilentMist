@@ -196,6 +196,7 @@ export class MonsterAI {
         this.snatcherCooldown = initDelay;
       } else {
         this.state = 'lurk';
+        this.isTriggered = false;
         this.snatcherActiveTimer = SNATCHER_LIFETIME_SEC;
       }
       this.graceTimer = 0;
@@ -1098,6 +1099,7 @@ export class MonsterAI {
   triggerSnatcherSightAbduct(player, doorsMap, nowMs = Date.now()) {
     if (this.monsterType !== 'snatcher') return false;
     if (this.state !== 'lurk') return false;
+    if (this.isTriggered) return false; // lock: never re-trigger while an abduction is in progress
     if (!player || player.state !== 'alive') return false;
     if (player.invulnerableUntil && player.invulnerableUntil > nowMs) return false;
 
@@ -1106,6 +1108,7 @@ export class MonsterAI {
     if (!this.hasLineOfSight(player.x, player.z, this.x, this.z, doorsMap)) return false;
 
     // Confirmed direct sight line (no wall/door obstruction) -> lunge & abduct!
+    this.isTriggered = true;
     this.state = 'vanish';
     this.stateTimer = 0.65;
     this.speed = 0;
@@ -1151,6 +1154,7 @@ export class MonsterAI {
           this.yaw = Math.atan2(nearest.x - this.x, nearest.z - this.z);
         }
         this.state = 'lurk';
+        this.isTriggered = false;
         this.snatcherActiveTimer = SNATCHER_LIFETIME_SEC;
       }
       return;

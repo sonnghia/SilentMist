@@ -563,67 +563,68 @@ export class GameSession {
   }
 
   pickSafeAbductionDestination(victim) {
-    const waypoints = Array.isArray(this.mapData.waypoints) ? this.mapData.waypoints : [];
-    const lethalMonsters = this.monsters.filter((m) => m.monsterType !== 'snatcher' && m.state !== 'hidden');
-    const teammates = [];
-    for (const p of this.players.values()) {
-      if (p.id !== victim.id && (p.state === 'alive' || p.state === 'hiding')) {
-        teammates.push(p);
+    // Walkable tiles come straight from the Map Generator grid (0 = wall/void, >0 = corridor/room).
+    // Bounded search: at most 50 attempts — NEVER an unbounded loop — then fall back to the level spawn point.
+    const TILE = this.mapData.tileSize || 4.0;
+    const grid = Array.isArray(this.mapData.grid) ? this.mapData.grid : [];
+    const allTiles = [];
+    for (let r = 0; r < grid.length; r++) {
+      const row = grid[r] || [];
+      for (let c = 0; c < row.length; c++) {
+        if (row[c] > 0) allTiles.push({ x: (c + 0.5) * TILE, z: (r + 0.5) * TILE });
+      }
+    }
+    // Also accept waypoint nodes as walkable candidates when grid is unavailable
+    if (allTiles.length === 0 && Array.isArray(this.mapData.waypoints)) {
+      for (const wp of this.mapData.waypoints) {
+        if (wp && Number.isFinite(wp.x) && Number.isFinite(wp.z)) allTiles.push({ x: wp.x, z: wp.z });
       }
     }
 
+    const lethalMonsters = this.monsters.filter((m) => m.monsterType !== 'snatcher' && m.state !== 'hidden');
+    const teammates = [];
+    for (const p of this.players.values()) {
+      if (p.id !== victim.id && (p.state === 'alive' || p.state === 'hiding')) teammates.push(p);
+    }
     const staticColliders = [
       ...(this.mapData.walls || []),
       ...((this.mapData.props || []).map((pr) => pr?.collider).filter(Boolean)),
     ];
 
+    // Prefer tiles > 10m from current position; if none exist use any other valid tile as fallback
+    const farTiles = allTiles.filter((t) => distXZ(t.x, t.z, victim.x, victim.z) > 10);
+    const pool = farTiles.length > 0 ? farTiles : allTiles;
+
     let bestDest = null;
     let bestScore = -Infinity;
+    const MAX_ATTEMPTS = 50;
+    for (let attempt = 0; attempt < MAX_ATTEMPTS && pool.length > 0; attempt++) {
+      const t = pool[Math.floor(Math.random() * pool.length)];
+      const resolved = resolveCircleWallCollision(t.x, t.z, PLAYER_RADIUS + 0.14, staticColliders);
+      if (!resolved || !Number.isFinite(resolved.x) || !Number.isFinite(resolved.z)) continue;
+      if (distXZ(t.x, t.z, resolved.x, resolved.z) > 0.35) continue; // would be stuck in a wall
 
-    for (const wp of waypoints) {
-      if (!wp || !Number.isFinite(wp.x) || !Number.isFinite(wp.z)) continue;
-      // Validate waypoint stays cleanly inside walkable area (not colliding into walls)
-      const resolved = resolveCircleWallCollision(wp.x, wp.z, PLAYER_RADIUS + 0.14, staticColliders);
-      const wallShift = distXZ(wp.x, wp.z, resolved.x, resolved.z);
-      if (wallShift > 0.35) continue;
+      let minLethal = Infinity;
+      for (const lm of lethalMonsters) minLethal = Math.min(minLethal, distXZ(resolved.x, resolved.z, lm.x, lm.z));
+      if (minLethal < 8.0) continue; // never drop right in front of the main monster
 
-      const distFromOld = distXZ(resolved.x, resolved.z, victim.x, victim.z);
+      let minMate = Infinity;
+      for (const mate of teammates) minMate = Math.min(minMate, distXZ(resolved.x, resolved.z, mate.x, mate.z));
 
-      let minLethalDist = Infinity;
-      for (const lm of lethalMonsters) {
-        const d = distXZ(resolved.x, resolved.z, lm.x, lm.z);
-        if (d < minLethalDist) minLethalDist = d;
-      }
-
-      let minMateDist = Infinity;
-      for (const mate of teammates) {
-        const d = distXZ(resolved.x, resolved.z, mate.x, mate.z);
-        if (d < minMateDist) minMateDist = d;
-      }
-
-      // Strongly avoid dropping player anywhere near a lethal monster (< 12m)!
-      let score = 0;
-      if (minLethalDist < 8.0) score -= 500;
-      else if (minLethalDist < 12.0) score -= 180;
-      else score += Math.min(26, minLethalDist) * 2.2;
-
-      // Prefer far from previous position & away from teammates to create tension
-      score += Math.min(28, distFromOld) * 1.8;
-      if (Number.isFinite(minMateDist)) {
-        score += Math.min(24, minMateDist) * 1.25;
-      }
-      // Small randomness so abduction destinations feel unpredictable
-      score += Math.random() * 8.0;
-
+      const score =
+        Math.min(28, distXZ(resolved.x, resolved.z, victim.x, victim.z)) * 1.8 +
+        (Number.isFinite(minMate) ? Math.min(24, minMate) * 1.25 : 0) +
+        Math.min(26, minLethal) * 1.5 +
+        Math.random() * 6;
       if (score > bestScore) {
         bestScore = score;
-        bestDest = { x: resolved.x, y: 0, z: resolved.z };
+        bestDest = { x: resolved.x, z: resolved.z };
       }
     }
 
     if (!bestDest) {
-      const sp = this.mapData.spawnPoints?.[0] || { x: victim.x, y: 0, z: victim.z };
-      bestDest = { x: sp.x, y: 0, z: sp.z };
+      const sp = this.mapData.spawnPoints?.[0] || { x: victim.x, z: victim.z };
+      bestDest = { x: sp.x, z: sp.z };
     }
 
     return {
@@ -641,15 +642,26 @@ export class GameSession {
     if (player.invulnerableUntil && player.invulnerableUntil > Date.now()) return;
 
     const dest = this.pickSafeAbductionDestination(player);
+    const abductNow = Date.now();
 
     // Non-lethal: NEVER damages, NEVER downs, NEVER reduces revivesUsed!
-    player.x = dest.x;
-    player.y = 0;
-    player.z = dest.z;
-    player.yaw = dest.yaw;
+    // Destination is stored first; the actual server-side move happens when the 1.2s jumpscare ends,
+    // and client position updates are ignored in between so the old position can't overwrite the teleport.
+    player.abductLockUntil = abductNow + 1900;
     player.revivingTargetId = null;
-    // Protect briefly during 1.2s jumpscare + 0.5s fade + 2.8s daze recovery
-    player.invulnerableUntil = Date.now() + 4500;
+    // Protect during 1.2s jumpscare + 0.5s fade + 2.0s daze recovery
+    player.invulnerableUntil = abductNow + 4500;
+    setTimeout(() => {
+      if (this.phase !== 'playing') return;
+      player.x = dest.x;
+      player.y = 0;
+      player.z = dest.z;
+      player.yaw = dest.yaw;
+      this.io.to(this.room.code).emit(SOCKET_EVENTS.PLAYERS_SNAPSHOT, {
+        t: Date.now(),
+        players: this.getPlayersSnapshot(),
+      });
+    }, 1250);
 
     // Emit purple smoke vanish cue at abduction point
     this.handleMonsterAudioCue({
@@ -808,7 +820,7 @@ export class GameSession {
       return;
     }
 
-    if (Number.isFinite(payload.x) && Number.isFinite(payload.z)) {
+    if (Number.isFinite(payload.x) && Number.isFinite(payload.z) && !(player.abductLockUntil && player.abductLockUntil > now)) {
       // Anti-teleport clamp (generous enough for network jitter while stopping wild values)
       const moveDist = distXZ(player.x, player.z, payload.x, payload.z);
       if (moveDist < 8.0) {

@@ -145,6 +145,8 @@ export class GameEngine {
     this.abductState = null; // { phase: 'jumpscare'|'fade'|'daze', timer, teleportPos, monsterId, monsterPos, startPos }
     this.snatcherLookTimer = 0;
     this.snatcherSpotSent = false;
+    this.isAbductionActive = false; // global lock: set on FIRST frame the snatcher is seen, cleared when sequence ends
+    this.abductionWatchdog = 0;
 
     // Reusable math helpers
     this._camDir = new THREE.Vector3();
@@ -262,6 +264,8 @@ export class GameEngine {
     this.abductState = null;
     this.snatcherLookTimer = 0;
     this.snatcherSpotSent = false;
+    this.isAbductionActive = false;
+    this.abductionWatchdog = 0;
     this.hudUI.setJumpscareActive(false);
     this.hudUI.setAbductionVisual('none');
     this.hudUI.setLockerMode(false);
@@ -423,8 +427,17 @@ export class GameEngine {
       if (!this.running) return;
       const dt = Math.min(0.08, Math.max(0.001, (now - this.lastTime) / 1000));
       this.lastTime = now;
-      this._update(dt);
-      this.renderer.render(this.scene, this.camera);
+      try {
+        this._update(dt);
+      } catch (err) {
+        // Never let a single-frame exception kill the render loop (this caused the freeze/crash)
+        console.error('[Silent Mist] L\u1ed7i trong v\u00f2ng l\u1eb7p c\u1eadp nh\u1eadt game:', err);
+      }
+      try {
+        this.renderer.render(this.scene, this.camera);
+      } catch (err) {
+        console.error('[Silent Mist] L\u1ed7i render:', err);
+      }
       this.rafId = requestAnimationFrame(tick);
     };
     this.rafId = requestAnimationFrame(tick);
@@ -642,7 +655,22 @@ export class GameEngine {
    * 1.2s purple-strobe jumpscare + violent shake -> 0.5s dark fade & safe teleport -> 2.0s daze vignette!
    */
   triggerLocalAbduction(monsterPos, teleportPos, monsterId = 'snatcher') {
-    if (this.jumpscareTimer > 0) return; // Don't override lethal jumpscare
+    try {
+      this._triggerLocalAbductionInner(monsterPos, teleportPos, monsterId);
+    } catch (err) {
+      console.error('[Silent Mist] Lỗi khi kích hoạt bắt cóc, dịch chuyển trực tiếp:', err);
+      this._applyAbductionTeleport(teleportPos);
+      this._endAbduction();
+    }
+  }
+
+  _triggerLocalAbductionInner(monsterPos, teleportPos, monsterId = 'snatcher') {
+    if (this.jumpscareTimer > 0) {
+      this.isAbductionActive = false;
+      return; // Don't override lethal jumpscare
+    }
+    if (this.abductState) return; // already running — ignore duplicate triggers
+    this.isAbductionActive = true;
     const entry = this.monsterModels.get(monsterId || 'snatcher');
     const startPos = entry
       ? entry.pos.clone()
@@ -661,13 +689,63 @@ export class GameEngine {
     };
     this.snatcherLookTimer = 0;
     this.snatcherSpotSent = true;
-    this.hudUI.setAbductionVisual('jumpscare');
-    if (this.audio && typeof this.audio.playSnatcherAbduct === 'function') {
-      this.audio.playSnatcherAbduct();
+    try {
+      this.hudUI.setAbductionVisual('jumpscare');
+      if (this.audio && typeof this.audio.playSnatcherAbduct === 'function') {
+        this.audio.playSnatcherAbduct();
+      }
+    } catch (err) {
+      console.warn('[Silent Mist] Bỏ qua lỗi âm thanh/HUD jumpscare Snatcher:', err);
     }
   }
 
+  _applyAbductionTeleport(tp) {
+    if (!tp || !Number.isFinite(tp.x) || !Number.isFinite(tp.z)) return;
+    const c = this.controller;
+    c.position.set(tp.x, 0, tp.z);
+    if (Number.isFinite(tp.yaw)) c.yaw = tp.yaw;
+    c.pitch = 0;
+    c.speed = 0; // reset velocity
+    // Directly place camera at correct eye height so the player never falls through the floor
+    this.camera.position.set(tp.x, PLAYER_EYE_HEIGHT, tp.z);
+    this.camera.rotation.set(0, c.yaw, 0, 'YXZ');
+    try {
+      if (this.cb.onSendPlayerUpdate) {
+        this.cb.onSendPlayerUpdate(c.getSnapshotPayload());
+      }
+    } catch (err) {
+      console.warn('[Silent Mist] Không gửi được tọa độ dịch chuyển:', err);
+    }
+    // Snatcher dissolves away immediately after a successful abduction
+    const entry = this.monsterModels.get('snatcher');
+    if (entry && entry.model) entry.model.group.visible = false;
+  }
+
+  _endAbduction() {
+    try {
+      this.hudUI.setAbductionVisual('none');
+    } catch (err) {
+      console.warn(err);
+    }
+    this.abductState = null;
+    this.snatcherSpotSent = false;
+    this.snatcherLookTimer = 0;
+    this.abductionWatchdog = 0;
+    this.isAbductionActive = false;
+  }
+
   _updateAbductionSequence(dt) {
+    try {
+      this._updateAbductionSequenceInner(dt);
+    } catch (err) {
+      console.error('[Silent Mist] Lỗi trong chuỗi bắt cóc — kết thúc an toàn:', err);
+      const tp = this.abductState?.teleportPos;
+      this._applyAbductionTeleport(tp);
+      this._endAbduction();
+    }
+  }
+
+  _updateAbductionSequenceInner(dt) {
     const ab = this.abductState;
     if (!ab) return;
     ab.timer -= dt;
@@ -718,16 +796,8 @@ export class GameEngine {
         ab.phase = 'fade';
         ab.timer = 0.5;
         this.hudUI.setAbductionVisual('fade');
-        // Teleport local player safely to server-validated walkable destination!
-        const tp = ab.teleportPos;
-        if (tp && Number.isFinite(tp.x) && Number.isFinite(tp.z)) {
-          this.controller.position.set(tp.x, 0, tp.z);
-          if (Number.isFinite(tp.yaw)) this.controller.yaw = tp.yaw;
-          this.controller.pitch = 0;
-          if (this.cb.onSendPlayerUpdate) {
-            this.cb.onSendPlayerUpdate(this.controller.getNetworkSnapshot());
-          }
-        }
+        // Teleport local player safely to the destination stored BEFORE the effect started
+        this._applyAbductionTeleport(ab.teleportPos);
       }
       return;
     }
@@ -746,14 +816,23 @@ export class GameEngine {
       const ratio = Math.max(0, Math.min(1, ab.timer / 2.0));
       this.hudUI.setAbductionVisual('daze', ratio);
       if (ab.timer <= 0) {
-        this.hudUI.setAbductionVisual('none');
-        this.abductState = null;
-        this.snatcherSpotSent = false;
+        this._endAbduction();
       }
     }
   }
 
   _checkSnatcherLineOfSight(dt, colliders, jumpscareActive) {
+    // Global lock: once triggered, ignore ALL raycast checks until the abduction fully ends
+    if (this.isAbductionActive) return;
+    try {
+      this._checkSnatcherLineOfSightInner(dt, colliders, jumpscareActive);
+    } catch (err) {
+      this.snatcherLookTimer = 0;
+      console.warn('[Silent Mist] Bỏ qua lỗi kiểm tra tầm nhìn Snatcher:', err);
+    }
+  }
+
+  _checkSnatcherLineOfSightInner(dt, colliders, jumpscareActive) {
     if (jumpscareActive || this.abductState || this.controller.playerState !== 'alive' || this.controller.inputBlocked) {
       this.snatcherLookTimer = 0;
       return;
@@ -815,6 +894,9 @@ export class GameEngine {
     // Clear unobstructed direct Line of Sight! Maintain for 0.28s to prevent corner-clip false triggers
     this.snatcherLookTimer += dt;
     if (this.snatcherLookTimer >= 0.28 && !this.snatcherSpotSent) {
+      // Lock IMMEDIATELY on this first qualifying frame so no further trigger/jumpscare/sound can start
+      this.isAbductionActive = true;
+      this.abductionWatchdog = 2.0;
       this.snatcherSpotSent = true;
       if (this.cb.onSnatcherSpotted) {
         this.cb.onSnatcherSpotted(entry.id);
@@ -1018,6 +1100,16 @@ export class GameEngine {
     const downedTeammates = this.latestPlayers.filter(
       (p) => p.id !== this.myId && p.state === 'downed'
     );
+
+    // Watchdog: if the server never confirms the abduction (e.g. rejected), release the lock instead of freezing
+    if (this.isAbductionActive && !this.abductState) {
+      this.abductionWatchdog -= dt;
+      if (this.abductionWatchdog <= 0) {
+        this.isAbductionActive = false;
+        this.snatcherSpotSent = false;
+        this.snatcherLookTimer = 0;
+      }
+    }
 
     const abductCameraLocked = Boolean(this.abductState && (this.abductState.phase === 'jumpscare' || this.abductState.phase === 'fade'));
     const jumpscareActive = this.jumpscareTimer > 0 || abductCameraLocked;

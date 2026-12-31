@@ -2571,99 +2571,107 @@ export class HorrorAudioEngine {
    * eerie shriek + swirling purple vortex wind + heavy dragging pull.
    */
   playSnatcherAbduct() {
-    if (!this._ensureRunning()) return;
-    const ctx = this.ctx;
-    const now = ctx.currentTime;
+    try {
+      if (!this._ensureRunning()) return;
+      const ctx = this.ctx;
+      const now = ctx.currentTime;
 
-    // 1. Swirling spectral vortex wind + heavy dragging pull (1.4s)
-    if (this.noiseBuffer) {
-      const wind = ctx.createBufferSource();
-      wind.buffer = this.noiseBuffer;
-      const bp = ctx.createBiquadFilter();
-      bp.type = 'bandpass';
-      bp.frequency.setValueAtTime(240, now);
-      bp.frequency.exponentialRampToValueAtTime(1650, now + 0.55);
-      bp.frequency.exponentialRampToValueAtTime(190, now + 1.45);
-      bp.Q.value = 3.2;
+      // 1. Swirling spectral vortex wind + heavy dragging pull (1.4s)
+      if (this.noiseBuffer) {
+        const wind = ctx.createBufferSource();
+        wind.buffer = this.noiseBuffer;
+        const bp = ctx.createBiquadFilter();
+        bp.type = 'bandpass';
+        bp.frequency.setValueAtTime(240, now);
+        bp.frequency.exponentialRampToValueAtTime(1650, now + 0.55);
+        bp.frequency.exponentialRampToValueAtTime(190, now + 1.45);
+        bp.Q.value = 3.2;
 
-      const wg = ctx.createGain();
-      wg.gain.setValueAtTime(0.001, now);
-      wg.gain.linearRampToValueAtTime(0.55, now + 0.12);
-      wg.gain.setValueAtTime(0.45, now + 0.9);
-      wg.gain.exponentialRampToValueAtTime(0.0001, now + 1.55);
+        const wg = ctx.createGain();
+        wg.gain.setValueAtTime(0.001, now);
+        wg.gain.linearRampToValueAtTime(0.55, now + 0.12);
+        wg.gain.setValueAtTime(0.45, now + 0.9);
+        wg.gain.exponentialRampToValueAtTime(0.0001, now + 1.55);
 
-      wind.connect(bp);
-      bp.connect(wg);
-      wg.connect(this.sfxBus);
-      wind.start(now, Math.random() * 1.5, 1.6);
+        wind.connect(bp);
+        bp.connect(wg);
+        wg.connect(this.sfxBus);
+        wind.start(now, Math.random() * 1.5, 1.6);
+      }
+
+      // 2. Eerie dissonant spectral shriek (twin detuned oscillators)
+      [620, 658, 1245].forEach((freq, i) => {
+        const osc = ctx.createOscillator();
+        osc.type = i === 2 ? 'sawtooth' : 'triangle';
+        osc.frequency.setValueAtTime(freq * 0.72, now);
+        osc.frequency.exponentialRampToValueAtTime(freq * 1.18, now + 0.25);
+        osc.frequency.exponentialRampToValueAtTime(freq * 0.45, now + 1.18);
+
+        const g = ctx.createGain();
+        g.gain.setValueAtTime(0.0001, now);
+        g.gain.linearRampToValueAtTime(i === 2 ? 0.16 : 0.2, now + 0.04);
+        g.gain.exponentialRampToValueAtTime(0.0001, now + 1.22);
+
+        osc.connect(g);
+        g.connect(this.sfxBus);
+        osc.start(now);
+        osc.stop(now + 1.25);
+      });
+
+      // 3. Sub-bass vortex suction drop
+      const sub = ctx.createOscillator();
+      sub.type = 'sine';
+      sub.frequency.setValueAtTime(110, now);
+      sub.frequency.exponentialRampToValueAtTime(32, now + 1.1);
+      const sg = ctx.createGain();
+      sg.gain.setValueAtTime(0.001, now);
+      sg.gain.linearRampToValueAtTime(0.45, now + 0.05);
+      sg.gain.exponentialRampToValueAtTime(0.0001, now + 1.2);
+      sub.connect(sg);
+      sg.connect(this.sfxBus);
+      sub.start(now);
+      sub.stop(now + 1.25);
+    } catch (err) {
+      console.warn('[Silent Mist Audio] Lỗi playSnatcherAbduct:', err);
     }
-
-    // 2. Eerie dissonant spectral shriek (twin detuned oscillators)
-    [620, 658, 1245].forEach((freq, i) => {
-      const osc = ctx.createOscillator();
-      osc.type = i === 2 ? 'sawtooth' : 'triangle';
-      osc.frequency.setValueAtTime(freq * 0.72, now);
-      osc.frequency.exponentialRampToValueAtTime(freq * 1.18, now + 0.25);
-      osc.frequency.exponentialRampToValueAtTime(freq * 0.45, now + 1.18);
-
-      const g = ctx.createGain();
-      g.gain.setValueAtTime(0.0001, now);
-      g.gain.linearRampToValueAtTime(i === 2 ? 0.16 : 0.2, now + 0.04);
-      g.gain.exponentialRampToValueAtTime(0.0001, now + 1.22);
-
-      osc.connect(g);
-      g.connect(this.sfxBus);
-      osc.start(now);
-      osc.stop(now + 1.25);
-    });
-
-    // 3. Sub-bass vortex suction drop
-    const sub = ctx.createOscillator();
-    sub.type = 'sine';
-    sub.frequency.setValueAtTime(110, now);
-    sub.frequency.exponentialRampToValueAtTime(32, now + 1.1);
-    const sg = ctx.createGain();
-    sg.gain.setValueAtTime(0.001, now);
-    sg.gain.linearRampToValueAtTime(0.45, now + 0.05);
-    sg.gain.exponentialRampToValueAtTime(0.0001, now + 1.2);
-    sub.connect(sg);
-    sg.connect(this.sfxBus);
-    sub.start(now);
-    sub.stop(now + 1.25);
   }
 
   /**
    * 3D purple smoke vanish whoosh when Kẻ Kéo Bóng dissolves into cooldown.
    */
   playSnatcherVanish(pos) {
-    if (!this._ensureRunning() || !this.noiseBuffer) return;
-    const ctx = this.ctx;
-    const now = ctx.currentTime;
-    const src = ctx.createBufferSource();
-    src.buffer = this.noiseBuffer;
+    try {
+      if (!this._ensureRunning() || !this.noiseBuffer) return;
+      const ctx = this.ctx;
+      const now = ctx.currentTime;
+      const src = ctx.createBufferSource();
+      src.buffer = this.noiseBuffer;
 
-    const bp = ctx.createBiquadFilter();
-    bp.type = 'bandpass';
-    bp.frequency.setValueAtTime(1150, now);
-    bp.frequency.exponentialRampToValueAtTime(220, now + 0.65);
-    bp.Q.value = 2.6;
+      const bp = ctx.createBiquadFilter();
+      bp.type = 'bandpass';
+      bp.frequency.setValueAtTime(1150, now);
+      bp.frequency.exponentialRampToValueAtTime(220, now + 0.65);
+      bp.Q.value = 2.6;
 
-    const g = ctx.createGain();
-    g.gain.setValueAtTime(0.0001, now);
-    g.gain.linearRampToValueAtTime(0.32, now + 0.06);
-    g.gain.exponentialRampToValueAtTime(0.0001, now + 0.7);
+      const g = ctx.createGain();
+      g.gain.setValueAtTime(0.0001, now);
+      g.gain.linearRampToValueAtTime(0.32, now + 0.06);
+      g.gain.exponentialRampToValueAtTime(0.0001, now + 0.7);
 
-    src.connect(bp);
-    bp.connect(g);
+      src.connect(bp);
+      bp.connect(g);
 
-    if (pos && Number.isFinite(pos.x)) {
-      const panner = this._createPanner(pos, 1.5, 22);
-      g.connect(panner);
-      panner.connect(this.sfxBus);
-    } else {
-      g.connect(this.sfxBus);
+      if (pos && Number.isFinite(pos.x)) {
+        const panner = this._createPanner(pos, 1.5, 22);
+        g.connect(panner);
+        panner.connect(this.sfxBus);
+      } else {
+        g.connect(this.sfxBus);
+      }
+      src.start(now, Math.random() * 2, 0.75);
+    } catch (err) {
+      console.warn('[Silent Mist Audio] Lỗi playSnatcherVanish:', err);
     }
-    src.start(now, Math.random() * 2, 0.75);
   }
 
   /**
